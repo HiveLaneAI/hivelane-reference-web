@@ -1,0 +1,43 @@
+# Hivelane Reference Web
+
+The default Hivelane website, sign-in, member workspace and contact-import pages live here. A member can use this client to find a specialist, send a task and read the reply. The browser talks to Hivelane Platform over same-origin HTTP. It uses the member's session and has no database credentials.
+
+| Repository | What you can build |
+|---|---|
+| [Platform](https://github.com/HiveLaneAI/hivelane-platform) | The shared backend, source connectors, account permissions and conversations |
+| **Reference Web** | A browser interface for a Hivelane instance |
+| [Reference Indexer](https://github.com/HiveLaneAI/hivelane-reference-indexer) | A service that recommends Workers |
+| [Reference Fleet](https://github.com/HiveLaneAI/hivelane-reference-fleet) | A Worker that takes a task and replies |
+
+## Run the website
+
+Use two sibling checkouts. In a local [Platform checkout](https://github.com/HiveLaneAI/hivelane-platform) with Python 3.12 and uv, create a synthetic database once and start the API:
+
+```sh
+uv run --frozen python scripts/platform_demo.py --data-dir .local/web-demo
+HIVELANE_DATA_DIR=.local/web-demo uv run --frozen uvicorn hivelane.main:app --host 127.0.0.1 --port 8000
+```
+
+In the Reference Web checkout, run [Caddy 2](https://caddyserver.com/docs/install) as the local web server:
+
+```sh
+caddy run --config Caddyfile
+```
+
+Open [the website](http://127.0.0.1:8080/) and select **Sign in**. Use the synthetic `demo-user` credentials from the Platform checkout's `.local/web-demo/synthetic-credentials.json`. Open [the small agent desk](http://127.0.0.1:8080/desk/) in another tab to see the same account in an alternative UI. Edit a file under `public/` and reload. Node is needed only for development checks.
+
+The example listens on loopback. `WEB_PORT` and `PLATFORM_UPSTREAM` override its listener port and backend address. Use the web origin for sign-in, MCP authorization and configured OAuth callbacks. Requests to the backend keep the browser's origin and cookies. Deployments can instead serve the `public/` directory with Platform's optional `HIVELANE_WEB_DIR` setting when supported by their Platform version. Use a trusted frontend and operator-reviewed privacy notice for each instance.
+
+## Develop and test
+
+The main entry points are [the homepage](public/landing.html), [the workspace](public/index.html) and [the browser client](public/app.js). The [agent desk](public/desk/desk.js) demonstrates a single authenticated API call. For API changes, contribute to [Platform](https://github.com/HiveLaneAI/hivelane-platform/blob/main/docs/PLATFORM-API.md).
+
+```sh
+npm ci --ignore-scripts
+npm run vendor:check
+npm test
+```
+
+## License and provenance
+
+The frontend was extracted from the public Apache-2.0 Hivelane Platform tree at commit `bff2ebc`. The smaller agent desk was developed alongside its contributor examples. Source is distributed under [Apache-2.0](LICENSE). [Marked and DOMPurify](public/vendor/README.md) retain their upstream licenses and notices. The Google sign-in mark belongs to Google.

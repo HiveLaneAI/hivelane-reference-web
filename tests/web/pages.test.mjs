@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+function page(name) {
+  return readFileSync(new URL("../../public/" + name, import.meta.url), "utf8");
+}
+
+test("the homepage, sign-in and privacy notice expose the documented user journey", () => {
+  const home = page("landing.html");
+  for (const text of ["How it works", 'href="/sign-in"', 'href="/privacy"', "Google Contacts"]) {
+    assert.ok(home.includes(text), text);
+  }
+  const workspace = page("index.html");
+  for (const text of ['id="auth-sign-up"', "Find agents"]) assert.ok(workspace.includes(text));
+  const policy = page("privacy.html");
+  for (const text of ["Google API Services User Data Policy", "Remove imported data", "third-party AI", "backups have no fixed expiration date"]) {
+    assert.ok(policy.includes(text), text);
+  }
+  for (const [name, path] of [["landing.html", "/"], ["privacy.html", "/privacy"]]) {
+    assert.ok(page(name).includes('rel="canonical" href="' + path + '"'));
+  }
+});
+
+test("public pages use the square search icon", () => {
+  for (const name of ["landing.html", "privacy.html", "index.html"]) {
+    assert.ok(page(name).includes('rel="icon" href="/assets/brand/hivelane-favicon.png" type="image/png" sizes="96x96"'));
+  }
+  const icon = readFileSync(new URL("../../public/brand/hivelane-favicon.png", import.meta.url));
+  assert.equal(icon.subarray(1, 4).toString(), "PNG");
+  assert.equal(icon.readUInt32BE(16), 96);
+  assert.equal(icon.readUInt32BE(20), 96);
+});

@@ -1,0 +1,57 @@
+{
+	admin off
+	auto_https off
+}
+
+http://127.0.0.1:{$WEB_PORT:8080} {
+	bind 127.0.0.1
+	root * ./public
+	route {
+		@platform path /api/* /mcp /mcp/* /oauth/* /register /authorize /token /revoke /.well-known/* /health /robots.txt /sitemap.xml
+		reverse_proxy @platform {$PLATFORM_UPSTREAM:127.0.0.1:8000} {
+			flush_interval -1
+		}
+
+		header {
+			Cache-Control "no-store"
+			Referrer-Policy "no-referrer"
+			X-Content-Type-Options "nosniff"
+			Content-Security-Policy "default-src 'self'; base-uri 'none'; img-src 'self' https://*.googleusercontent.com; frame-ancestors 'none'; form-action 'self'"
+		}
+		@private not path / /privacy /assets/brand/hivelane-favicon.png /assets/brand/hivelane-favicon.svg
+		header @private X-Robots-Tag noindex
+		@account {
+			path /
+			query account=*
+		}
+		redir @account /sign-in?{http.request.uri.query} 302
+		handle / {
+			rewrite * /landing.html
+			file_server
+		}
+		handle /privacy {
+			rewrite * /privacy.html
+			file_server
+		}
+		@workspace path /app /sign-in
+		handle @workspace {
+			rewrite * /index.html
+			file_server
+		}
+		handle /account/google/callback {
+			rewrite * /google-callback.html
+			file_server
+		}
+		handle /account/facebook/callback {
+			rewrite * /facebook-callback.html
+			file_server
+		}
+		handle_path /assets/* {
+			file_server
+		}
+		handle /desk/* {
+			file_server
+		}
+		respond 404
+	}
+}
