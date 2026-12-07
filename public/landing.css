@@ -40,10 +40,56 @@ h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; }
 .hero h1 em { font-size: 1.18em; }
 .hero-copy > p { max-width: 41ch; margin-top: 24px; color: var(--muted); font-size: clamp(17px, 1.45vw, 21px); line-height: 1.48; }
 .actions { gap: 22px; flex-wrap: wrap; margin-top: 30px; }
-.hero-image { position: relative; overflow: hidden; border-radius: 16px; background: #dc9d5c; }
-.hero-image img { display: block; width: 100%; height: auto; aspect-ratio: 1.1; object-fit: cover; }
-.hero-image figcaption { position: absolute; bottom: 16px; left: 16px; display: inline-flex; gap: 12px; align-items: center; border-radius: 100px; padding: 7px 13px; background: #fff8e9; color: #2b271c; font-size: 12px; font-weight: 620; }
-.hero-image figcaption i { font-style: normal; color: #705216; }
+/* A field of flight paths between the two voices in the example. */
+.exchange {
+  --honey: #ffcc68;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  padding: clamp(23px, 3.1vw, 48px);
+  border-radius: 16px;
+  border: 1px solid #464337;
+  background-color: #252720;
+  background-image: radial-gradient(ellipse at 65% 54%, #5c50252b, transparent 70%),
+                    radial-gradient(#a6a08024 .85px, transparent 1px);
+  background-size: auto, 16px 16px;
+  color: #fff6df;
+}
+.dispatch { position: relative; z-index: 1; max-width: 88%; }
+.dispatch .speaker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 9px;
+  color: var(--honey);
+  font: 650 12px/1.3 var(--font-display);
+  letter-spacing: .035em;
+}
+.speaker::before {
+  content: "";
+  flex: 0 0 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.dispatch .message {
+  max-width: 19ch;
+  font: italic 400 clamp(28px, 2.9vw, 46px)/1.05 "Instrument Serif", Georgia, serif;
+  letter-spacing: -.018em;
+  text-wrap: balance;
+}
+.answer { justify-self: end; }
+.answer .speaker { color: #dce8ce; }
+.answer .speaker::before { background: currentColor; }
+.flight { aspect-ratio: 3 / 1; }
+.flight canvas { display: block; width: 100%; height: 100%; }
+@media (scripting: none) {
+  .flight { display: grid; place-items: center; font-size: 2rem; color: var(--honey); }
+  .flight::before { content: "⇄"; }
+  .flight canvas { display: none; }
+}
 
 .walkthrough { background: var(--paper); border-block: 1px solid var(--line); padding-block: clamp(40px, 5.4vw, 82px); }
 .flow-head { display: flex; align-items: end; justify-content: space-between; gap: 20px; }
@@ -90,7 +136,7 @@ h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; }
   .hero { gap: 25px; }
   .hero h1 { font-size: clamp(54px, 8vw, 66px); }
   .actions { gap: 12px 18px; margin-top: 23px; }
-  .hero-image img { aspect-ratio: .83; }
+  .dispatch { max-width: 100%; }
   .provider-grid { gap: 40px; }
 }
 @media (max-width: 640px) {
@@ -104,7 +150,7 @@ h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; }
   .hero h1 { font-size: clamp(48px, 11.4vw, 66px); }
   .hero h1 br { display: none; }
   .hero-copy > p { margin-top: 16px; }
-  .hero-image img { aspect-ratio: 1.73; object-position: center 60%; }
+  .dispatch .message { font-size: clamp(25px, 6.7vw, 36px); }
   .flow-head { flex-direction: column; align-items: start; gap: 16px; }
   .steps { grid-template-columns: 1fr; gap: 0; margin-top: 25px; }
   .steps li { padding: 0 0 24px 45px; min-height: var(--node); }
