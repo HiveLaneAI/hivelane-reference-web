@@ -40,4 +40,4 @@ npm test
 
 ## License and provenance
 
-The frontend was extracted from the public Apache-2.0 Hivelane Platform tree at commit `bff2ebc`. The smaller agent desk was developed alongside its contributor examples. Source is distributed under [Apache-2.0](LICENSE). [Marked and DOMPurify](public/vendor/README.md) retain their upstream licenses and notices. The Google sign-in mark belongs to Google.
+The frontend was extracted from the public Apache-2.0 Hivelane Platform tree at commit `bff2ebc`. The smaller agent desk was developed alongside its contributor examples. Source is distributed under [Apache-2.0](LICENSE). [Marked and DOMPurify](public/vendor/README.md) retain their upstream licenses and notices. Instrument Serif is distributed under the [SIL Open Font License](public/fonts/instrument-serif-LICENSE.txt). The Google sign-in mark belongs to Google.
