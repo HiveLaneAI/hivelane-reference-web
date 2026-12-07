@@ -3,6 +3,7 @@ import { setupSection } from "./agent-setup.js";
 
 export function createBrowserAccess({ $, api, form, notice, run, completed, returnToConsent }) {
   let enabled = false;
+  let passwordSignupEnabled = false;
   let googleEnabled = false;
   let mode = "login";
   let challengeId;
@@ -24,18 +25,24 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
     $("email-code-form").hidden = true;
     $("registration-form").hidden = true;
     $("auth-provider").hidden = !googleEnabled;
-    $("auth-divider").hidden = registering && !enabled;
+    $("password-signup-form").hidden = !registering || !passwordSignupEnabled;
+    $("auth-divider").hidden = registering && !enabled && !passwordSignupEnabled;
     $("email-form").hidden = !enabled;
     $("password-sign-in").hidden = registering;
     $("password-sign-in").open = !enabled;
     $("password-sign-in").querySelector("summary").hidden = !enabled;
-    $("signup-unavailable").hidden = enabled || googleEnabled || !registering;
+    $("signup-unavailable").hidden = enabled || googleEnabled || passwordSignupEnabled || !registering;
   }
 
   function switchMode(next) {
     notice();
+    const url = new URL(location.href);
+    if (next === "register") url.searchParams.set("mode", "register");
+    else url.searchParams.delete("mode");
+    history.replaceState(null, "", url);
     choose(next);
-    if (enabled) $("email-form").elements.email.focus();
+    if (mode === "register" && passwordSignupEnabled) $("password-signup-form").elements.username.focus();
+    else if (enabled) $("email-form").elements.email.focus();
     else if (mode === "login") $("login-form").elements.username.focus();
     else if (googleEnabled) $("google-sign-in").focus();
     else $("auth-sign-in").focus();
@@ -58,6 +65,11 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
     $("login-form").reset();
     await completed();
   });
+  form("password-signup-form", async data => {
+    await api("/auth/register/password", "POST", data);
+    $("password-signup-form").reset();
+    await completed({ registered: true });
+  });
   form("email-form", async data => {
     const { challenge_id } = await api("/auth/email/start", "POST", { ...data, purpose: mode });
     challengeId = challenge_id;
@@ -66,6 +78,7 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
     $("email-form").hidden = true;
     $("password-sign-in").hidden = true;
     $("email-code-form").hidden = false;
+    $("password-signup-form").hidden = true;
     $("auth-heading").textContent = "Verify your email";
     $("auth-intro").hidden = true;
     $("email-code-status").textContent = "Enter the six-digit code sent to " + data.email + ".";
@@ -99,10 +112,18 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
     reset() {
       $("email-code-form").reset();
       $("registration-form").reset();
-      choose();
+      $("password-signup-form").reset();
+      choose(new URLSearchParams(location.search).get("mode") === "register" ? "register" : "login");
     },
     async load() {
-      const [email, google] = await Promise.all([api("/auth/email"), api("/auth/google")]);
+      const [email, google, passwordSignup] = await Promise.all([
+        api("/auth/email"), api("/auth/google"),
+        api("/auth/register/password").catch(error => {
+          if (error.status === 404) return { enabled: false };
+          throw error;
+        }),
+      ]);
+      passwordSignupEnabled = passwordSignup.enabled;
       enabled = email.enabled;
       googleEnabled = google.enabled;
       if (!$("login-panel").hidden) choose(mode);

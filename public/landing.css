@@ -46,6 +46,8 @@ h3 { font-size: clamp(21px, 2.7vw, 29px); line-height: 1.12; letter-spacing: -.0
 .showcase-row p { max-width: 31ch; margin-top: 10px; color: var(--muted); }
 .proof { display: block; min-width: 0; padding: clamp(9px, 1.7vw, 19px); border: 1px solid light-dark(#e1d5c4, #403a30); border-radius: var(--radius); background: light-dark(#eee4d4, #29261e); }
 .proof img { display: block; width: 100%; height: auto; border-radius: 7px; box-shadow: var(--shadow); }
+.contacts { padding-bottom: clamp(35px, 5.7vw, 60px); }
+.contacts p { max-width: 66ch; margin-top: 12px; color: var(--muted); }
 .builders { background: var(--graphite); color: var(--ivory); }
 .builders .showcase-row { border-color: #414035; }
 .builders h3 { color: var(--honey); }
