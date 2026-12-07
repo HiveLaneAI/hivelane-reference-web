@@ -11,16 +11,16 @@ async function complete() {
   const link = document.getElementById("google-callback-return");
   const [storedState, returnTo] = JSON.parse(sessionStorage.getItem("hivelane-google-return") || "[]");
   if (state && state === storedState) sessionStorage.removeItem("hivelane-google-return");
-  const network = state && state === sessionStorage.getItem("hivelane-google-contacts-state");
-  if (network) sessionStorage.removeItem("hivelane-google-contacts-state");
+  const contactsSetup = state && state === sessionStorage.getItem("hivelane-google-contacts-state");
+  if (contactsSetup) sessionStorage.removeItem("hivelane-google-contacts-state");
   if (signin) {
     document.querySelector("h1").textContent = "Google sign-in";
     status.textContent = "Finishing Google sign-in…";
     link.href = state === storedState ? "/sign-in" : "/app#profile-sources";
     link.textContent = "Return to Hivelane";
-  } else if (network) {
-    link.href = "/app#network";
-    link.textContent = "Return to Network";
+  } else if (contactsSetup) {
+    link.href = "/app#settings/sources";
+    link.textContent = "Return to data sources";
   }
   if (params.has("error") || !state || !code) {
     status.textContent = signin ? "Google sign-in was canceled." : "The Google import was canceled.";
@@ -35,15 +35,13 @@ async function complete() {
     });
     if (result.ok) {
       if (signin) {
-        const { linked, contacts, registered } = await result.json();
-        sessionStorage.removeItem("hivelane-google-import-outcome");
-        if (contacts === "skipped" || contacts === "incomplete") sessionStorage.setItem("hivelane-google-import-outcome", contacts);
+        const { linked, registered } = await result.json();
         const resume = state === storedState && typeof returnTo === "string" &&
           (/^\/oauth\/consent\?request=[A-Za-z0-9_-]{20,100}$/.test(returnTo) ||
             (returnTo.startsWith("/app#") && (isNetworkRoute(returnTo.slice(4)) || setupSection(returnTo.slice(4)))));
-        const landing = registered && !contacts ? "/app#welcome" : "/app#network";
+        const landing = registered ? "/app#welcome" : "/app#network";
         location.replace(linked ? "/app#profile-sources" : resume ? returnTo : landing);
-      } else location.replace(network ? "/app#network" : "/app#google-imported");
+      } else location.replace(contactsSetup ? "/app#settings/sources" : "/app#google-imported");
     } else if (!signin && result.status === 401) {
       status.textContent = "Sign in to Hivelane, then start the Google import again.";
     } else {

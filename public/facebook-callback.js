@@ -25,7 +25,7 @@ async function complete() {
       status.textContent = detail;
     }
   } catch {
-    status.textContent = "The import could not be completed. Try again from Profile & sources.";
+    status.textContent = "The import could not be completed. Try again from Profile.";
   }
 }
 complete();

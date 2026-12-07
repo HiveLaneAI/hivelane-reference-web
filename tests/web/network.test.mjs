@@ -58,6 +58,10 @@ test("Network deep links show one page and fetch only its data", async t => {
   await network.load();
   assert.equal($("suggested-friends-table").hidden, true);
   assert.equal($("network-google-matches").rows.length, 0);
+  calls.length = 0;
+  $("network-import").click();
+  assert.equal(dom.window.location.hash, "#settings/sources");
+  assert.deepEqual(calls, []);
   for (const username of ["river", "former"]) {
     const hash = "#network/member/" + username;
     assert.ok(isNetworkRoute(hash));

@@ -72,7 +72,7 @@ export function createPlatformConsole({api, state, $, node, button, form, notice
     options("grant-source",sourceData.connections.filter(s=>s.active),s=>`${s.provider} / ${s.namespace}`);
     options("grant-engine",engines,e=>e.name);
     $("source-list").replaceChildren();
-    for (const source of sourceData.connections) { const item=node("div"); item.append(node("p",`${source.provider} / ${source.namespace} · ${source.active ? "active" : "revoked"}`)); if(source.active)item.append(button("Revoke source",async()=>{await api(`/v1/sources/${source.id}`,"DELETE");await load();})); $("source-list").append(item); }
+    for (const source of sourceData.connections) { const item=node("div"); item.append(node("p",`${source.provider} / ${source.namespace} · ${source.active ? "active" : "revoked"}`)); if(source.active)item.append(button("Revoke source",async()=>{await api(`/v1/sources/${source.id}`,"DELETE");await Promise.all([load(),loadConnectorSettings()]);})); $("source-list").append(item); }
     $("grant-list").replaceChildren();
     for (const grant of grantData.grants.filter(g=>g.active)) { const item=node("div");item.append(node("p",`${engines.find(e=>e.id===grant.engine_id)?.name || grant.engine_id}: ${grant.fields.join(", ")}`),button("Revoke grant",async()=>{await api(`/v1/grants/${grant.id}`,"DELETE");await load();}));$("grant-list").append(item); }
     const mine=engines.filter(e=>e.owned); options("provider-engine",mine,e=>e.name);
@@ -144,5 +144,36 @@ export function createPlatformConsole({api, state, $, node, button, form, notice
   form("grant-form",async data=>{await api("/v1/grants","POST",{...data,fields:data.fields.split(",")});await load();});
   form("engine-form",async data=>{await api("/v1/indexers","POST",data);$("engine-form").reset();await load();});
   form("version-form",async data=>{const payload={version:data.version,endpoint:data.endpoint,capabilities:["services","clarification","evidence"]};if(data.token)payload.token=data.token;await api(`/v1/indexers/${data.engine_id}/versions`,"POST",payload);$("version-form").reset();await load();});
-  return {load, updatePublication};
+  async function loadConnectorSettings() {
+    const { connectors } = await api("/v1/connector-settings");
+    const cards = connectors.map(source => {
+      const card = node("div", undefined, "card");
+      const label = node("label", undefined, "checkbox-label");
+      const input = node("input");
+      input.type = "checkbox";
+      input.checked = source.enabled;
+      input.disabled = !source.available && !source.enabled;
+      const title = source.display_name;
+      label.append(input, "Sync " + title);
+      card.append(label);
+      if (source.description) card.append(node("p", source.description, "muted"));
+      if (!source.available) card.append(node("p", "Unavailable on this server.", "muted"));
+      if (source.enabled) card.append(node("p", source.pending ? "Update queued."
+        : source.retry_pending ? "Update interrupted. Hivelane will retry on a later visit."
+        : source.synced_at ? "Last updated " + new Date(source.synced_at * 1000).toLocaleString() : "Sync is on.", "muted"));
+      input.onchange = () => run(async () => {
+        const enabled = input.checked;
+        try {
+          await api("/v1/connector-settings/" + encodeURIComponent(source.provider), "PUT", { enabled });
+        } catch (error) {
+          input.checked = !enabled;
+          throw error;
+        }
+        await Promise.all([loadConnectorSettings(), load()]);
+      }, input);
+      return card;
+    });
+    $("connector-sync-list").replaceChildren(...cards);
+  }
+  return {load, loadConnectorSettings, updatePublication};
 }

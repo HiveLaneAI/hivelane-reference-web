@@ -24,7 +24,6 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
     $("email-code-form").hidden = true;
     $("registration-form").hidden = true;
     $("auth-provider").hidden = !googleEnabled;
-    $("google-contacts-option").hidden = Boolean(returnToConsent());
     $("auth-divider").hidden = registering && !enabled;
     $("email-form").hidden = !enabled;
     $("password-sign-in").hidden = registering;
@@ -47,10 +46,9 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
   $("auth-change-email").onclick = () => switchMode(mode);
   $("google-sign-in").onclick = () => run(async () => {
     const resume = returnToConsent();
-    const contacts = !resume && $("google-sign-in-contacts").checked;
-    const { authorization_url } = await api("/auth/google/start" + (contacts ? "?include_contacts=true" : ""), "POST");
+    const { authorization_url } = await api("/auth/google/start", "POST");
     const state = new URL(authorization_url).searchParams.get("state");
-    const destination = resume || (setupSection(location.hash) || (!contacts && isNetworkRoute(location.hash)) ? "/app" + location.hash : null);
+    const destination = resume || (setupSection(location.hash) || isNetworkRoute(location.hash) ? "/app" + location.hash : null);
     sessionStorage.setItem("hivelane-google-return", JSON.stringify([state, destination]));
     location.assign(authorization_url);
   }, $("google-sign-in"));
@@ -99,7 +97,6 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
 
   return {
     reset() {
-      $("google-sign-in-contacts").checked = false;
       $("email-code-form").reset();
       $("registration-form").reset();
       choose();

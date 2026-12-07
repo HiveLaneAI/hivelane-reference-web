@@ -7,7 +7,7 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
   let shown = 25;
   const googleForm = $("google-import-form");
   const googleSubmit = googleForm.querySelector("button");
-  const googleContacts = googleForm.elements.contacts;
+  const googleContacts = $("google-contacts-sync");
   const discoverable = $("contact-discoverable");
   const googleMatches = $("google-match-list");
   let googleVersion = 0;
@@ -185,7 +185,9 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     googleContacts.checked = false;
     googleContacts.disabled = true;
     googleSubmit.disabled = true;
-    googleSubmit.textContent = "Import from Google";
+    googleSubmit.textContent = "Import Google profile";
+    $("google-sync-status").textContent = "";
+    $("remove-google-contacts").hidden = true;
     discoverable.checked = false;
     discoverable.disabled = true;
     $("google-status").textContent = "";
@@ -214,9 +216,14 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
       await api("/account/google");
     if (version !== googleVersion) return;
     clearGoogle();
-    googleContacts.disabled = !enabled;
+    googleContacts.checked = !!sync_active;
+    googleContacts.disabled = !enabled && !sync_active;
+    $("google-sync-status").textContent = sync_active ? "Sync is on."
+      : !enabled ? "Unavailable on this server."
+      : imported?.contacts_included ? "One-time import saved. Turn on sync and grant access for automatic updates." : "Sync is off.";
+    $("remove-google-contacts").hidden = sync_active || !imported?.contacts_included;
     googleSubmit.disabled = !enabled;
-    googleSubmit.textContent = imported ? "Import again from Google" : "Import from Google";
+    googleSubmit.textContent = imported ? "Import Google profile again" : "Import Google profile";
     $("google-status").textContent = !enabled ? "Unavailable on this server" : imported ? "Private import" : "Ready to import";
     discoverable.disabled = !has_verified_email;
     discoverable.checked = optedIn;
@@ -230,18 +237,7 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     }
     if (!imported) return;
 
-    googleContacts.checked = !!sync_active;
     const profile = $("google-imported-profile");
-    if (imported.contacts_included) {
-      profile.append(node("p", sync_active
-        ? "Automatic Contacts sync is on."
-        : "To enable automatic updates, select Sync Google Contacts and connect again."));
-      profile.append(button("Turn off sync and delete contacts", async () => {
-        await api("/account/google/contacts", "DELETE");
-        await loadGoogle();
-        notice("Contacts removed. Automatic sync is off.");
-      }, "text-button"));
-    }
     profile.append(node("p", "Last imported " + new Date(imported.imported_at * 1000).toLocaleDateString(), "muted"));
     if (imported.photo_url) profile.append(memberPhoto(node, imported.display_name || "Google", imported.photo_url));
     if (imported.display_name) profile.append(node("strong", imported.display_name));
@@ -308,9 +304,31 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     googleShown += 25;
     showGoogleMatches();
   };
-  form("google-import-form", async data => {
-    const result = await api("/account/google/start", "POST", { include_contacts: data.contacts === "on" });
-    location.assign(result.authorization_url);
+  async function removeGoogleContacts() {
+    await api("/account/google/contacts", "DELETE");
+    await loadGoogle();
+    notice("Contacts removed. Automatic sync is off.");
+  }
+  $("remove-google-contacts").onclick = () => run(removeGoogleContacts, $("remove-google-contacts"));
+  googleContacts.onchange = () => run(async () => {
+    const enable = googleContacts.checked;
+    googleContacts.disabled = true;
+    try {
+      if (!enable) {
+        await removeGoogleContacts();
+        return;
+      }
+      const { authorization_url } = await api("/account/google/start", "POST", { include_contacts: true });
+      sessionStorage.setItem("hivelane-google-contacts-state", new URL(authorization_url).searchParams.get("state"));
+      location.assign(authorization_url);
+    } catch (error) {
+      await loadGoogle();
+      throw error;
+    }
+  });
+  form("google-import-form", async () => {
+    const { authorization_url } = await api("/account/google/start", "POST", { include_contacts: false });
+    location.assign(authorization_url);
   });
 
   form("account-profile-form", async data => {

@@ -77,8 +77,6 @@
           <p id="signup-unavailable" class="muted" hidden>Account registration is currently unavailable.</p>
           <div id="auth-provider" hidden>
             <p id="auth-divider" class="auth-divider">or</p>
-            <label class="checkbox-label" id="google-contacts-option"><input id="google-sign-in-contacts" type="checkbox" />Find friends and keep my Google Contacts up to date when I use Hivelane</label>
-            <p class="muted">If enabled, contacts refresh on web or connected agent activity, at most once every 24 hours. Turn sync off in Settings.</p>
             <p class="muted auth-google-profile-note">Your Google name and photo can appear on your Hivelane profile. You can edit them in Settings.</p>
             <button id="google-sign-in" class="google-sign-in" type="button"><img src="/assets/brand/google-g.png" width="18" height="18" alt="" />Continue with Google</button>
           </div>
@@ -190,7 +188,6 @@
           <section class="card stack" id="network-member" data-network-page="member" aria-label="Member profile" hidden></section>
           <section class="card" data-network-page="#network">
             <h2>Suggested friends</h2>
-            <p id="network-import-outcome" role="status" hidden></p>
             <p id="network-google-status" role="status" class="muted"></p>
             <div id="suggested-friends-table" class="friend-table-scroll" role="region" aria-label="Suggested friend previews" tabindex="0" hidden>
               <table class="friend-table" aria-label="Suggested friends">
@@ -236,7 +233,8 @@
           <div class="settings-layout">
             <nav class="settings-rail" aria-label="Workspace settings">
               <button data-setting="connection" type="button">Agent connection</button>
-              <button data-setting="profile" type="button">Profile &amp; sources</button>
+              <button data-setting="profile" type="button">Profile</button>
+              <button data-setting="sources" type="button">Data sources</button>
               <button data-setting="worker" type="button">Become a worker</button>
               <button data-setting="indexers" type="button">My Indexers</button>
             </nav>
@@ -259,7 +257,7 @@
                 <div id="reply-settings" class="stack"></div>
               </section>
               <section id="settings-profile" class="settings-panel stack" hidden>
-                <h2 tabindex="-1">Profile &amp; sources</h2>
+                <h2 tabindex="-1">Profile</h2>
                 <form id="account-profile-form" class="card">
                   <h3>Member profile</h3>
                   <p class="muted">People who can open your profile see your name, photo, introduction and published Workers.</p>
@@ -277,10 +275,9 @@
                       <h4>Google</h4><span class="status-badge" id="google-status" role="status"></span>
                     </div>
                     <div class="actions" id="google-account-link" hidden><button id="google-link" type="button">Link Google sign-in</button><p id="google-link-status" role="status"></p></div>
-                    <p class="muted">Linking Google sign-in can fill your default name and photo. Import to preview your Google name, photo and bio. Enable Contacts sync to find people you know. After your first import, using Hivelane or a connected agent refreshes contacts when the last sync is at least 24 hours old.</p>
+                    <p class="muted">Linking Google sign-in can fill your default name and photo. Import to preview your Google name, photo and bio.</p>
                     <form id="google-import-form">
-                      <label class="checkbox-label"><input name="contacts" type="checkbox" disabled />Sync Google Contacts when I use Hivelane or a connected agent</label>
-                      <button type="submit" disabled>Import from Google</button>
+                      <button type="submit" disabled>Import Google profile</button>
                     </form>
                     <div class="stack" id="google-imported" hidden>
                       <div id="google-imported-profile"></div>
@@ -323,7 +320,18 @@
                     <button type="submit">Add link</button>
                   </form>
                 </section>
-            <div class="card"><h2>Sources and access</h2>
+              </section>
+              <section id="settings-sources" class="settings-panel stack" hidden>
+                <h2 tabindex="-1">Data sources</h2>
+                <p class="muted">Choose which sources to sync. When you use Hivelane or a connected agent, enabled sources refresh if their last update was at least 24 hours ago.</p>
+                <div class="card">
+                  <label class="checkbox-label"><input id="google-contacts-sync" type="checkbox" disabled />Sync Google Contacts</label>
+                  <p class="muted">Find contacts who use Hivelane and allow discovery. Turning sync off deletes your imported contacts from Hivelane.</p>
+                  <p id="google-sync-status" role="status"></p>
+                  <button id="remove-google-contacts" type="button" hidden>Delete previously imported contacts</button>
+                </div>
+                <div id="connector-sync-list" class="stack"></div>
+            <div class="card"><h3>Sources and access</h3>
               <form id="source-form"><label>Source label<input name="provider" required maxlength="64" placeholder="manual, linkedin, facebook…" /></label><label>Application namespace<input name="namespace" required maxlength="200" /></label><button>Add manual source</button></form>
               <div id="source-list" class="stack"></div>
               <details><summary>Import a source batch</summary><form id="import-form"><label>Source<select name="connection_id" id="import-source"></select></label><label>Batch JSON<textarea name="batch" required rows="7" placeholder='{"client_key":"import-1","records":[],"expected_cursor":null,"next_cursor":"1"}'></textarea></label><button>Import</button></form></details>
