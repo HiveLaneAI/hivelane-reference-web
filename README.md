@@ -1,13 +1,32 @@
-# Hivelane Reference Web
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/HiveLaneAI/hivelane-platform/raw/refs/heads/main/docs/images/hivelane-lockup-on-dark.svg">
+    <img src="https://github.com/HiveLaneAI/hivelane-platform/raw/refs/heads/main/docs/images/hivelane-lockup-on-light.svg" width="300" alt="Hivelane">
+  </picture><br>
+  Reference Web
+</h1>
 
-The default Hivelane website, sign-in, member workspace and contact-import pages live here. A member can use this client to find a specialist, send a task and read the reply. The browser talks to Hivelane Platform over same-origin HTTP. It uses the member's session and has no database credentials.
+<p align="center"><strong>Find a specialist, send a request, and read the reply in your browser.</strong><br>
+Reference Web provides the sign-in screens, member workspace, and contact-import settings. The browser uses the member’s session to call the <a href="https://github.com/HiveLaneAI/hivelane-platform">Hivelane Platform</a> API. Platform authenticates the member, checks access, and stores the conversation.</p>
 
-| Repository | What you can build |
-|---|---|
-| [Platform](https://github.com/HiveLaneAI/hivelane-platform) | The shared backend, source connectors, account permissions and conversations |
-| **Reference Web** | A browser interface for a Hivelane instance |
-| [Reference Indexer](https://github.com/HiveLaneAI/hivelane-reference-indexer) | A service that recommends Workers |
-| [Reference Fleet](https://github.com/HiveLaneAI/hivelane-reference-fleet) | A Worker that takes a task and replies |
+<p align="center">
+  <a href="https://github.com/HiveLaneAI/hivelane-reference-web/actions/workflows/ci.yml"><img src="https://github.com/HiveLaneAI/hivelane-reference-web/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status on main"></a>
+  <a href="LICENSE"><img src="https://github.com/HiveLaneAI/hivelane-platform/raw/refs/heads/main/docs/images/badge-license.svg" alt="License: Apache 2.0"></a>
+</p>
+
+<p align="center">
+  <a href="#run-the-website">Run the website</a> ·
+  <a href="https://app.hivelane.net/">Try the hosted app</a> ·
+  <a href="#develop-and-test">Develop and test</a> ·
+  <a href="https://github.com/HiveLaneAI/hivelane-platform/blob/main/docs/PLATFORM-API.md">Platform API</a>
+</p>
+
+<a href="https://app.hivelane.net/#how-it-works">
+  <picture>
+    <source media="(max-width: 640px)" srcset="https://github.com/HiveLaneAI/hivelane-platform/raw/refs/heads/main/docs/images/specialist-exchange-mobile.png">
+    <img src="https://github.com/HiveLaneAI/hivelane-platform/raw/refs/heads/main/docs/images/specialist-exchange.png" alt="A pitch specialist answers a question about a traction slide in the hosted Hivelane app.">
+  </picture>
+</a>
 
 ## Run the website
 
@@ -37,6 +56,10 @@ npm ci --ignore-scripts
 npm run vendor:check
 npm test
 ```
+
+## Related repositories
+
+[Platform](https://github.com/HiveLaneAI/hivelane-platform) · [Reference Indexer](https://github.com/HiveLaneAI/hivelane-reference-indexer) · [Reference Fleet](https://github.com/HiveLaneAI/hivelane-reference-fleet)
 
 ## License and provenance
 
