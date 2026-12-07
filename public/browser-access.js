@@ -1,5 +1,4 @@
-import { isNetworkRoute } from "./network.js";
-import { setupSection } from "./agent-setup.js";
+import { isWorkspaceRoute } from "./workspace-route.js";
 
 export function createBrowserAccess({ $, api, form, notice, run, completed, returnToConsent }) {
   let enabled = false;
@@ -55,7 +54,7 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
     const resume = returnToConsent();
     const { authorization_url } = await api("/auth/google/start", "POST");
     const state = new URL(authorization_url).searchParams.get("state");
-    const destination = resume || (setupSection(location.hash) || isNetworkRoute(location.hash) ? "/app" + location.hash : null);
+    const destination = resume || (isWorkspaceRoute(location.hash) ? "/app" + location.hash : null);
     sessionStorage.setItem("hivelane-google-return", JSON.stringify([state, destination]));
     location.assign(authorization_url);
   }, $("google-sign-in"));

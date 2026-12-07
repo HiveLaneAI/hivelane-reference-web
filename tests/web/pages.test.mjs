@@ -39,3 +39,19 @@ test("the homepage links directly to username and password registration", () => 
   assert.match(workspace, /autocomplete="new-password" minlength="12"/);
   assert.ok(workspace.includes("Continue with Google"));
 });
+
+test("both example briefs match the draft opened by their links", async () => {
+  const { JSDOM } = await import("jsdom");
+  const { findBrief, isWorkspaceRoute } = await import("../../public/workspace-route.js");
+  const doc = new JSDOM(page("landing.html"), { url: "https://hivelane.test/" }).window.document;
+  for (const id of ["pitch", "translation"]) {
+    const flow = doc.getElementById(id + "-flow");
+    const hash = new URL(flow.querySelector(".outcome a").href).hash;
+    assert.ok(isWorkspaceRoute(hash));
+    assert.equal(flow.querySelector("li p").textContent, "“" + findBrief(hash) + "”");
+  }
+  assert.equal(findBrief("#find"), "");
+  assert.equal(isWorkspaceRoute("#find/unknown"), false);
+  assert.equal(isWorkspaceRoute("#find/pitch?next=https://elsewhere.test"), false);
+  assert.ok(isWorkspaceRoute("#settings/worker"));
+});

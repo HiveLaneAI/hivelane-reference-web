@@ -1,5 +1,4 @@
-import { isNetworkRoute } from "./network.js";
-import { setupSection } from "./agent-setup.js";
+import { isWorkspaceRoute } from "./workspace-route.js";
 
 const params = new URLSearchParams(location.search);
 const status = document.getElementById("google-callback-status");
@@ -38,7 +37,7 @@ async function complete() {
         const { linked, registered } = await result.json();
         const resume = state === storedState && typeof returnTo === "string" &&
           (/^\/oauth\/consent\?request=[A-Za-z0-9_-]{20,100}$/.test(returnTo) ||
-            (returnTo.startsWith("/app#") && (isNetworkRoute(returnTo.slice(4)) || setupSection(returnTo.slice(4)))));
+            (returnTo.startsWith("/app#") && isWorkspaceRoute(returnTo.slice(4))));
         const landing = registered ? "/app#welcome" : "/app#network";
         location.replace(linked ? "/app#profile-sources" : resume ? returnTo : landing);
       } else location.replace(contactsSetup ? "/app#settings/sources" : "/app#google-imported");

@@ -1,4 +1,5 @@
 "use strict";
+import { findBrief, isWorkspaceRoute } from "./workspace-route.js";
 import { createPlatformConsole } from "./platform.js";
 import { connectionGuidance, replySetupAgent, setupSection } from "./agent-setup.js";
 import { createAdmin } from "./admin.js";
@@ -318,11 +319,12 @@ async function entered() {
 async function completeLogin({ registered = false } = {}) {
   state.authEpoch += 1;
   const resume = returnToConsent();
+  let destination;
   if (resume) {
     if (!(await api("/me")).must_change_password) return location.assign(resume);
-  } else prepareWorkspace();
+  } else destination = prepareWorkspace();
   await entered();
-  if (registered && state.me && !state.me.must_change_password && state.tab === "agents") showWelcome();
+  if (registered && findBrief(destination) === undefined && state.me && !state.me.must_change_password && state.tab === "agents") showWelcome();
 }
 function showWelcome() {
   $("workspace").hidden = true;
@@ -337,12 +339,16 @@ function returnToConsent() {
   return next && /^\/oauth\/consent\?request=[A-Za-z0-9_-]{20,100}$/.test(next) ? next : null;
 }
 function profileDestination() {
-  return (isNetworkRoute(location.hash) || setupSection(location.hash) || ["#welcome", "#facebook-imported", "#google-imported", "#profile-sources"].includes(location.hash))
+  return (isWorkspaceRoute(location.hash) || ["#welcome", "#facebook-imported", "#google-imported", "#profile-sources"].includes(location.hash))
     ? location.hash : "";
 }
 function prepareWorkspace() {
   const profile = profileDestination();
-  if (isNetworkRoute(profile)) state.tab = "network";
+  const brief = findBrief(profile);
+  if (brief !== undefined) {
+    state.tab = "agents";
+    $("agent-query").value = brief;
+  } else if (isNetworkRoute(profile)) state.tab = "network";
   else if (profile && profile !== "#welcome") {
     state.tab = "settings";
     state.settings = setupSection(profile) || "profile";
