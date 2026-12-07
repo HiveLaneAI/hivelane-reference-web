@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { connectionGuidance, setupSection } from "../../public/agent-setup.js";
 
-test("setup links only resume one of the two Agent setup pages", () => {
+test("settings links resume recognized local sections", () => {
+  assert.equal(setupSection("#settings/sources"), "sources");
+  assert.equal(setupSection("#settings/sources?next=https://elsewhere.test"), null);
   assert.equal(setupSection("#settings/worker"), "worker");
   assert.equal(setupSection("#settings/connection"), "connection");
   assert.equal(setupSection("#settings/connection/agent-b"), "connection");

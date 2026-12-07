@@ -64,7 +64,6 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
     const matches = imported?.members || [];
     $("network-google").hidden = !google.enabled;
     $("network-import").textContent = google.sync_active ? "Manage contact sync" : "Connect Google Contacts";
-    $("network-import").dataset.connected = google.sync_active ? "yes" : "no";
     $("network-google-visible").checked = google.discoverable;
     $("network-google-visible").disabled = !google.has_verified_email;
 
@@ -81,14 +80,6 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
     $("network-google-status").textContent = google.sync_pending ? "Updating your suggested friends…" : status;
     $("network-google-matches").replaceChildren(...matches.map(previewRow));
     $("suggested-friends-table").hidden = !matches.length;
-    const outcome = sessionStorage.getItem("hivelane-google-import-outcome");
-    if (outcome) {
-      sessionStorage.removeItem("hivelane-google-import-outcome");
-      const message = outcome === "skipped" ? "Signed in. You can grant Google Contacts access here any time."
-        : "Signed in. Google Contacts could not finish syncing. Try again below.";
-      $("network-import-outcome").textContent = message;
-      $("network-import-outcome").hidden = false;
-    }
   }
 
   async function loadMember(username, current) {
@@ -162,15 +153,7 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
     }
   }
 
-  $("network-import").onclick = () => run(async () => {
-    if ($("network-import").dataset.connected === "yes") {
-      location.hash = "#profile-sources";
-      return;
-    }
-    const { authorization_url } = await api("/account/google/start", "POST", { include_contacts: true });
-    sessionStorage.setItem("hivelane-google-contacts-state", new URL(authorization_url).searchParams.get("state"));
-    location.assign(authorization_url);
-  }, $("network-import"));
+  $("network-import").onclick = () => { location.hash = "#settings/sources"; };
   $("network-only-workers").onchange = renderWorkers;
 
   for (const [id, path, key] of [
@@ -196,7 +179,6 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
       providers = {};
       $("network-google").hidden = true;
       $("suggested-friends-table").hidden = true;
-      $("network-import-outcome").hidden = true;
       $("network-only-workers").checked = false;
       for (const id of ["network-google-status", "network-google-matches", "network-suggestions", "network-workers", "network-member"]) $(id).replaceChildren();
     },

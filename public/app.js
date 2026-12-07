@@ -149,7 +149,7 @@ function showLogin() {
   state.me = null;
   state.matchingSession = null;
   $("clarify-form").hidden = true;
-  for (const id of ["owned-agents","owned-services","source-list","grant-list","provider-list"]) $(id).replaceChildren();
+  for (const id of ["owned-agents","owned-services","source-list","connector-sync-list","grant-list","provider-list"]) $(id).replaceChildren();
   $("provider-diagnostics").textContent = "";
   for (const id of ["version-form","import-form"]) $(id).reset();
   state.agents = [];
@@ -619,8 +619,8 @@ async function openSettings(section) {
   if (section === "connection") await loadMcp(version);
   if (section === "profile") await Promise.all([
     community.loadProfile(), community.loadFacebook(), community.loadGoogle(), community.loadGoogleLink(),
-    platform.load(),
   ]);
+  if (section === "sources") await Promise.all([community.loadGoogle(), platform.loadConnectorSettings(), platform.load()]);
   if (section === "indexers") await platform.load();
   if (section === "worker") {
     await Promise.all([loadMcp(version), loadWorker(version)]);

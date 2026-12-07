@@ -4,6 +4,7 @@ export function replySetupAgent(hash) {
 
 export function setupSection(hash) {
   if (hash === "#settings/connection" || replySetupAgent(hash)) return "connection";
+  if (hash === "#settings/sources") return "sources";
   if (hash === "#settings/worker") return "worker";
   return null;
 }
