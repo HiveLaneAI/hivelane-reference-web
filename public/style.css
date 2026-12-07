@@ -286,7 +286,7 @@ body:has(#login-panel:not([hidden])) #notice:not(:empty) { width: min(100%, 420p
 .auth-form-area details:not([open]) form { display: none; }
 .auth-form-area summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .auth-form-area summary:not([hidden]) + form { margin-top: 14px; }
-#email-form:not([hidden]) + #password-sign-in { margin-top: 16px; }
+#email-form:not([hidden]) ~ :is(#password-sign-in, #password-signup-form):not([hidden]) { margin-top: 16px; }
 .auth-divider { display: flex; align-items: center; gap: 14px; margin: 22px 0; color: var(--muted); font-size: 13px; }
 .auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .auth-options { text-align: center; margin-top: 23px; color: var(--muted); font-size: 14px; }

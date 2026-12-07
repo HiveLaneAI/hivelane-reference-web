@@ -31,3 +31,11 @@ test("public pages use the square search icon", () => {
   assert.equal(icon.readUInt32BE(16), 96);
   assert.equal(icon.readUInt32BE(20), 96);
 });
+
+test("the homepage links directly to username and password registration", () => {
+  assert.ok(page("landing.html").includes('href="/sign-in?mode=register"'));
+  const workspace = page("index.html");
+  assert.match(workspace, /<form id="password-signup-form" method="post" action="\/api\/auth\/register\/password" hidden>/);
+  assert.match(workspace, /autocomplete="new-password" minlength="12"/);
+  assert.ok(workspace.includes("Continue with Google"));
+});
