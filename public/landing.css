@@ -85,6 +85,22 @@ h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; }
 .answer .speaker::before { background: currentColor; }
 .flight { aspect-ratio: 3 / 1; }
 .flight canvas { display: block; width: 100%; height: 100%; }
+.flight-playback {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #666759;
+  border-radius: 50%;
+  background: #252720;
+  color: #eee8d8;
+  font: 14px/1 sans-serif;
+  cursor: pointer;
+}
+.flight-playback:focus-visible { outline: 2px solid var(--honey); outline-offset: 2px; }
+.exchange:has(.flight-playback) > figcaption { padding-inline-end: 28px; }
 @media (scripting: none) {
   .flight { display: grid; place-items: center; font-size: 2rem; color: var(--honey); }
   .flight::before { content: "⇄"; }
