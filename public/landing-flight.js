@@ -1,4 +1,4 @@
-// The messages are ordinary HTML. This illustration traces their round trip once.
+// The bee traces each request and reply on a single continuous route.
 const canvas = document.querySelector(".flight canvas");
 const ctx = canvas.getContext("2d");
 
@@ -140,11 +140,45 @@ if (ctx) {
   }
   resize();
   new ResizeObserver(resize).observe(canvas);
-  const start = performance.now();
+  const playback = document.createElement("button");
+  playback.type = "button";
+  playback.className = "flight-playback";
+  canvas.closest(".exchange").append(playback);
+
+  let paused = motionPreference.matches;
+  let inView = false;
+  let frame = null;
+  let previousTime = null;
   function fly(now) {
-    progress = motionPreference.matches ? 1 : Math.min((now - start) / 4200, 1);
+    if (previousTime !== null) progress = (progress + (now - previousTime) / 4200) % 1;
+    previousTime = now;
     draw();
-    if (progress < 1) requestAnimationFrame(fly);
+    frame = requestAnimationFrame(fly);
   }
-  if (!motionPreference.matches) requestAnimationFrame(fly);
+
+  function updatePlayback() {
+    if (!paused && inView && !document.hidden) {
+      if (frame === null) frame = requestAnimationFrame(fly);
+    } else {
+      cancelAnimationFrame(frame);
+      frame = null;
+      previousTime = null;
+    }
+  }
+
+  function setPaused(value) {
+    paused = value;
+    playback.textContent = paused ? "▶" : "Ⅱ";
+    playback.title = paused ? "Play bee animation" : "Pause bee animation";
+    playback.setAttribute("aria-label", playback.title);
+    updatePlayback();
+  }
+  setPaused(paused);
+  playback.addEventListener("click", () => setPaused(!paused));
+  motionPreference.addEventListener("change", (event) => setPaused(event.matches));
+  document.addEventListener("visibilitychange", updatePlayback);
+  new IntersectionObserver(([entry]) => {
+    inView = entry.isIntersecting;
+    updatePlayback();
+  }).observe(canvas);
 }
