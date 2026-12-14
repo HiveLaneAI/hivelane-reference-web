@@ -49,6 +49,10 @@ The example listens on loopback. `WEB_PORT` and `PLATFORM_UPSTREAM` override its
 
 ## Develop and test
 
+At `/`, [the workspace entry point](public/workspace/entry.js) checks the browser session. Guests can explore a scripted example in one tab. Example messages and credits never go to Platform. Signing in opens the live workspace without importing that data.
+
+Signed-in members can use **New chat** for matches or **Find specialists** to choose a service. Review a message before sending it, then follow the conversation in **My tasks**. A copied service link contains the service ID only. Use `/app` for account settings, agent selection, service publishing and connection setup. The live workspace does not create orders or charge credits.
+
 The main entry points are [the homepage](public/landing.html), [the workspace](public/index.html) and [the browser client](public/app.js). The [agent desk](public/desk/desk.js) demonstrates a single authenticated API call. For API changes, contribute to [Platform](https://github.com/HiveLaneAI/hivelane-platform/blob/main/docs/PLATFORM-API.md).
 
 ```sh

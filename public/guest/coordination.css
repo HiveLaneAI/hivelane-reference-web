@@ -1,0 +1,75 @@
+/* Availability flows use the same compact type scale as task and agent settings. */
+.coord {max-width:650px}
+.coord .page-head {align-items:flex-start}
+.coord .page-head .status {margin-top:6px}
+#coord-request,#coord-permissions {display:grid;gap:23px;grid-template-columns:minmax(0,1fr)}
+.coord fieldset {padding:0;margin:0;border:0;min-width:0}
+.coord legend,.coord-message,#view .coord-when h3 {font-size:13px;font-weight:530;padding:0}
+.coord legend,#view .coord-when h3 {margin-bottom:9px}
+.coord-people,.coord-when {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.coord-person {display:flex;align-items:center;gap:12px;min-width:0;cursor:pointer}
+.coord-person>span+span {display:grid;gap:1px;font-size:13px;flex:1}
+.coord-person .avatar {width:34px;height:34px;font-size:12px}
+.coord-people .coord-person {padding:13px 16px;border:1px solid var(--rule);border-radius:12px;background:white}
+.coord-people .coord-person:hover,.coord-options button:hover {border-color:#91ac9d}
+.coord-people .coord-person:has(:checked) {background:#f2f6f2;border-color:#a3b8a8}
+.coord-when>div>span,.coord-footer a,.coord-length,.coord-senders,.coord-senders label,.coord-summary {display:flex;align-items:center;gap:8px}
+.coord-when>div>span {min-height:36px;font-size:14px}
+.coord-when i {color:#486558}
+.coord-length {border:1px solid var(--rule);background:white;border-radius:10px;padding:3px;gap:3px}
+.coord-length label {flex:1;text-align:center;position:relative;cursor:pointer}
+.coord-length input {position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.coord-length span {display:block;font-size:13px;color:var(--muted);padding:5px 3px;border-radius:7px}
+.coord-length :checked+span {font-weight:520;color:var(--deep);background:#e5eee6}
+.coord-length input:focus-visible+span {outline:2px solid #9e711b}
+.coord-message textarea {display:block;resize:vertical;min-height:68px;width:100%;margin-top:9px;padding:12px 14px;border:1px solid #d1d9d3;border-radius:11px;font-size:14px;font-weight:400}
+.coord-senders {flex-wrap:wrap;gap:8px 21px}
+.coord-senders label {cursor:pointer;font-size:13px}
+.coord-senders input {margin:0;accent-color:var(--deep)}
+.coord-summary {align-items:flex-start;gap:12px;padding:13px 16px;color:#3e5749;background:#edf3ed;border-radius:12px;font-size:13px;line-height:1.55}
+.coord-summary i {margin-top:1px}
+#view #coord-request .actions,#view #coord-permissions .actions {margin:0}
+.coord-footer {display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;margin-top:26px;border-top:1px solid var(--rule);padding-top:16px;font-size:13px}
+.coord-footer a {gap:4px}
+.coord-footer svg {width:14px}
+.coord-grant {display:flex;align-items:center;justify-content:space-between;gap:8px 20px;padding:11px 0;border-bottom:1px solid var(--rule)}
+.coord-grant label {flex:1}
+.coord-grant button {min-height:36px}
+#coord-exchange article {display:flex;align-items:flex-start;gap:13px;padding:0 0 17px;position:relative}
+#coord-exchange article:last-child {padding-bottom:0}
+#coord-exchange article:not(:last-child):before {content:'';position:absolute;top:35px;bottom:3px;left:16px;border-left:1px dashed #ccd7ce}
+#coord-exchange .avatar {width:33px;height:33px;font-size:11px}
+#coord-exchange h3 {font-size:13px;margin:1px 0 3px}
+#coord-exchange p {font-size:14px;line-height:1.5;color:#475650;margin:0}
+.coord-options {border-top:1px solid var(--rule);padding-top:19px;margin-top:21px}
+#view .coord-options h2 {margin-bottom:13px;font-size:15px}
+.coord-options button {width:100%;display:flex;gap:12px;align-items:center;text-align:left;border:1px solid var(--rule);background:white;padding:11px 17px;border-radius:12px}
+.coord-options button+button {margin-top:9px}
+.coord-options button[aria-pressed=true] {background:#edf3ed;border-color:#92ab9b}
+.coord-options button span {display:grid;gap:2px;flex:1}
+.coord-options button span+span {border-left:1px solid var(--rule);padding-left:18px}
+.coord-options button b {font-size:17px;font-weight:480;font-variant-numeric:tabular-nums}
+#coord-saved,#coord-invite {margin-top:24px}
+#view #coord-saved p {margin-block:14px}
+@media(max-width:700px){
+  .coord .page-head {gap:7px;display:block}
+  .coord .page-head .status {display:inline-block;margin-top:9px}
+  .coord-when {grid-template-columns:minmax(0,1fr)}
+  .coord-when>div>span {min-height:auto}
+  .coord-people {gap:8px}
+  .coord-people .coord-person {position:relative;gap:7px;align-items:flex-start;flex-direction:column;padding:11px}
+  .coord-people input {position:absolute;top:16px;right:12px}
+  .coord-length span {padding:9px 4px}
+  .coord-message textarea {font-size:16px}
+  #coord-request,#coord-permissions {gap:17px}
+  .coord-summary {padding:11px 13px}
+  #view #coord-request .actions {gap:7px 11px}
+  .coord-options button {padding:10px 13px;gap:8px}
+  .coord-options button span+span {padding-left:10px}
+  .coord-footer a {min-height:38px}
+}
+@media(max-width:400px){
+  .coord-grant {align-items:stretch;flex-direction:column;gap:0}
+  #view .coord-grant button {align-self:flex-start;margin-left:46px;min-height:36px;padding:0}
+  .coord-options button i {display:none}
+}

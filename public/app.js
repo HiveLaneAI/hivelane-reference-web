@@ -1,5 +1,5 @@
 "use strict";
-import { findBrief, isWorkspaceRoute } from "./workspace-route.js";
+import { findBrief, isWorkspaceRoute, workspaceReturn } from "./workspace-route.js";
 import { createPlatformConsole } from "./platform.js";
 import { connectionGuidance, replySetupAgent, setupSection } from "./agent-setup.js";
 import { createAdmin } from "./admin.js";
@@ -322,7 +322,8 @@ async function completeLogin({ registered = false } = {}) {
   let destination;
   if (resume) {
     if (!(await api("/me")).must_change_password) return location.assign(resume);
-  } else destination = prepareWorkspace();
+  } else if (workspaceReturn(location.hash)) return location.replace(workspaceReturn(location.hash));
+  else destination = prepareWorkspace();
   await entered();
   if (registered && findBrief(destination) === undefined && state.me && !state.me.must_change_password && state.tab === "agents") showWelcome();
 }
@@ -1250,7 +1251,8 @@ async function restoreSession() {
       let profile = "";
       if (resume) {
         if (!(await api("/me")).must_change_password) return location.assign(resume);
-      } else profile = prepareWorkspace();
+      } else if (workspaceReturn(location.hash)) return location.replace(workspaceReturn(location.hash));
+      else profile = prepareWorkspace();
       await entered();
       if (profile === "#welcome" && !state.me.must_change_password) showWelcome();
       if (profile === "#facebook-imported" && !$("facebook-imported").hidden) {

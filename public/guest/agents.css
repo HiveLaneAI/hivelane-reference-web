@@ -1,0 +1,98 @@
+/* Shared layout for agent identity, capability choices and connection settings. */
+#view .goals {gap:18px}
+#view .goal {padding:12px 22px 21px;overflow:hidden}
+#view .goal .art {
+  display:grid;place-items:center;margin:0 -10px 18px;border-radius:10px;
+  background:radial-gradient(#233c3410 .75px,transparent 1px) center/13px 13px,#eff5ef
+}
+#view .offer-work .art {background-color:#fcf5e5}
+.goal-picture {display:block;width:min(92%,264px);height:85px}
+#view .goal h2 {font-size:18px;margin:0;letter-spacing:-.02em}
+#view .goal p {margin:8px 0 24px;max-width:43ch;text-wrap:pretty}
+#view .goal .more {gap:6px;font-size:13px}
+#view .goal .more svg {width:13px}
+#view .goal:hover .more {text-decoration:underline;text-underline-offset:3px}
+#view .page-head .secondary i svg {width:15px}
+.active-owner {padding:15px 18px;border:1px solid var(--rule);background:white;border-radius:14px;margin-bottom:18px}
+.agent-mark {position:relative;width:42px;height:42px;display:grid;place-items:center;border-radius:12px;background:var(--deep);color:#fff}
+.agent-mark svg {width:22px;height:22px}
+.agent-mark span {position:absolute;bottom:-2px;right:-2px;border-radius:50%;width:13px;height:13px;border:2px solid #fff;background:#c9cec7}
+.agent-mark .online {background:#4e9963}
+#view .active-owner>div {min-width:0}
+#view .owner p {font-size:13px}
+#view .manage-link {display:inline-flex;gap:6px;align-items:center;font-size:13px}
+.manage-link svg {width:14px}
+#agent-select {font-family:inherit;line-height:1.4;font-weight:550;font-size:14px;max-width:100%;border:0;background:transparent;color:var(--deep);margin-left:-4px;cursor:pointer}
+#view .host-route {padding-top:12px}
+#view .host-route a {padding:20px 10px}
+#view .host-route .mark {background:#f0ede7;color:#7a674a}
+#view .only-web {font-size:13px;margin-top:26px}
+#view .only-web a {font-weight:500}
+#view #connect-form {gap:16px}
+#connect-form fieldset {margin:0;border:none;padding:0;min-width:0}
+#view #connect-form legend {margin-bottom:9px;padding:0;font-weight:500;font-size:13px}
+.host-pills {display:flex;gap:10px;flex-wrap:wrap}
+.host-pills label {cursor:pointer;flex:1;position:relative}
+.host-pills span {display:block;padding:9px 8px;border-radius:10px;background:white;border:1px solid var(--rule);text-align:center;white-space:nowrap}
+#view .host-pills label input {position:absolute;inset:0;margin:0;opacity:0;height:100%;cursor:pointer}
+.host-pills label:has(:checked) span,.options label:has(:checked) {background:#f1f6ef;border-color:#89a295}
+.host-pills label:has(:focus-visible) span {outline:2px solid #9e711b;outline-offset:3px}
+.options {display:grid;gap:10px}
+#view .options label {display:flex;align-items:flex-start;gap:13px;padding:14px 17px;border-radius:12px;border:1px solid var(--rule);background:white;font-size:14px;cursor:pointer}
+#view .options label:hover {border-color:#819b8c}
+#view .options label:has(:checked) {background:#f1f6ef;border-color:#89a295}
+#view .options label:has(:disabled) {cursor:default}
+#view .options label input {accent-color:var(--deep);flex:none;width:16px;height:16px;margin:2px 0;padding:0}
+#view .options .status {margin-left:8px}
+#view .options small {display:block;font-weight:400;margin-top:3px;font-size:13px}
+#view .protocol {font-size:13px}
+.protocol summary {cursor:pointer;list-style-position:inside;color:var(--muted)}
+#view .protocol .endpoint {margin:10px 0;padding:12px}
+#view .channels {margin:20px 0}
+#view .channels .routine {padding:17px 19px}
+#view .channels p {font-size:13px}
+#view .channels .row-actions {margin:8px 0 0;gap:5px 17px}
+#view .channels .row-actions a {font-size:13px}
+#view .channels .row-actions .text-btn {font-size:13px;padding-inline:0}
+#view .channels .row-actions .secondary {min-height:32px;padding:6px 10px}
+#view .channels .off {background:#f2f3f1;color:var(--muted)}
+#view .demo-context {margin:18px 0 8px;font-size:12px}
+#view .connect-detail .fine {margin:0}
+#view .connect-detail .page-head {margin-bottom:18px}
+#view .actions a {font-weight:500}
+#view input:not([type=checkbox],[type=radio]),#view textarea {min-width:0;max-width:100%}
+#view .form-fields {grid-template-columns:minmax(0,1fr)}
+#view .status {white-space:nowrap}
+@media (max-width:870px) {
+  #view .goals {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  #view .goal {padding:10px 15px 18px}
+  #view .goal .art {margin:0 -5px 12px}
+  #view .goal .between {flex-wrap:wrap;gap:6px}
+  #view .goal h2 {font-size:16px}
+  #view .goal-picture {height:62px}
+  #view .goal p {margin:6px 0 16px}
+}
+@media (max-width:700px) {
+  #trail .sub-crumb, #trail .sub-crumb + i {display:none}
+  #view .host-route a {padding:15px 2px}
+  #view .options label {gap:10px;padding:14px}
+  .agent-mark {width:36px;height:36px}
+  .host-pills {gap:6px}
+  #view .active-owner>div {min-width:115px;max-width:100%}
+  #view .channels .routine {padding:14px}
+  #view .channels .status-line {gap:5px}
+  #view .channels .row-actions {margin-top:0}
+}
+@media (max-width:540px) {
+  #view .goals {grid-template-columns:1fr}
+  #view .goal {padding:16px}
+  #view .goal .art {display:none}
+  #view .goal.get {background:linear-gradient(115deg,#f2f7f0,white)}
+  #view .goal.offer-work {background:linear-gradient(115deg,#fff8ea,white)}
+  #view .active-owner {gap:10px;padding:15px}
+  #view .active-owner .manage-link {margin-left:46px;width:100%}
+  #view .host-route .item {align-items:flex-start}
+  #view .host-route .item>i:last-child {display:block}
+  #view .only-web {margin-top:16px}
+  #view .only-web a {display:block;margin-top:4px}
+}

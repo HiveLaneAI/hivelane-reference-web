@@ -1,0 +1,44 @@
+/* Provider settings and job summaries. */
+.work-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:14px;background:#eef2ed}
+#view .work-metrics a {display:grid;gap:4px;padding:14px 20px;align-content:start;text-decoration:none}
+#view .work-metrics a:hover {background:#e4ece3;border-radius:14px}
+#view .work-metrics strong {font-size:23px;font-weight:480;font-variant-numeric:tabular-nums}
+.work-author {display:flex;align-items:center;gap:10px;font-size:13px;margin-bottom:24px}
+.service-radios {display:grid;gap:12px}
+.service-radios label {display:flex;align-items:flex-start;gap:12px;padding:16px;border:1px solid var(--rule);border-radius:13px;background:white;cursor:pointer}
+.service-radios label:has(:checked) {border-color:#87a394;background:#f1f5f1}
+.service-radios label:hover {border-color:#87a394}
+.service-radios input {accent-color:var(--deep);margin:3px 0 0;flex:none;width:16px;height:16px}
+.service-radios small {display:block;margin-top:3px}
+#service-upload label {cursor:pointer}
+#service-upload:has(input:focus-visible) label {outline:2px solid #9e711b;outline-offset:3px}
+#view #service-chosen {margin-top:18px}
+@media(max-width:700px){
+  #view .work-metrics a {padding:12px}
+  #view .work-metrics strong {font-size:20px}
+}
+#view .work-overview .subhead {margin:20px 0 6px}
+#view .work-overview .item {padding-block:12px}
+#view .work-overview .info .actions {margin-top:12px}
+#view .work-overview .info p {margin:4px 0}
+@media(max-width:700px){
+  #view #service-details textarea {min-height:106px}
+}
+#view .scope-note {margin:18px 0;padding:3px 14px;border-left:2px solid #dfba66;font-size:13px}
+#view .scope-note p {margin:2px 0 6px}
+#view .scope-note small {display:block}
+#view .service-mode {border-radius:13px;border:1px solid #dbe5dc;background:#f4f7f3;padding:14px 16px;gap:12px}
+#view .service-mode:hover {border-color:#87a394}
+#view .service-mode .mark {background:white}
+#view .service-mode .more {margin:auto 0;flex-shrink:0}
+#view .service-samples {margin:22px 0}
+#view .service-samples .between {font-size:13px}
+#view .service-samples a {display:flex;gap:4px;align-items:center}
+#view .service-samples svg {width:14px;height:14px}
+#view .service-samples .actions {margin-top:12px}
+@media(max-width:540px){
+  #view .service-mode {padding:13px}
+  #view .service-mode .mark {display:none}
+  #view .service-mode .more {align-self:start;margin-top:2px}
+  #view .service-samples button {width:100%}
+}
