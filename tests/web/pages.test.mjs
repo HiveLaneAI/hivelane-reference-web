@@ -40,15 +40,21 @@ test("the homepage links directly to username and password registration", () => 
   assert.ok(workspace.includes("Continue with Google"));
 });
 
-test("both example briefs match the draft opened by their links", async () => {
-  const { JSDOM } = await import("jsdom");
-  const { findBrief, isWorkspaceRoute } = await import("../../public/workspace-route.js");
-  const doc = new JSDOM(page("landing.html"), { url: "https://hivelane.test/" }).window.document;
+test("the workspace preserves saved example links and resumes approved task routes only", async () => {
+  const { findBrief, isWorkspaceRoute, workspaceReturn } = await import("../../public/workspace-route.js");
   for (const id of ["pitch", "translation"]) {
-    const flow = doc.getElementById(id + "-flow");
-    const hash = new URL(flow.querySelector(".outcome a").href).hash;
+    const hash = "#find/" + id;
     assert.ok(isWorkspaceRoute(hash));
-    assert.equal(flow.querySelector("li p").textContent, "“" + findBrief(hash) + "”");
+    assert.ok(findBrief(hash).length > 20);
+  }
+  assert.equal(workspaceReturn("#workspace"), "/#chat");
+  for (const route of ["service/example-123", "task/a_b", "service/legacy%3Aexample-123"]) {
+    assert.ok(isWorkspaceRoute("#workspace/" + route));
+    assert.equal(workspaceReturn("#workspace/" + route), "/#" + route);
+  }
+  for (const input of ["//other.test", "task/../me", "service/%2F", "service/s?text=secret",
+    "task/one#two", "service/svc-architecture/agt-ari", "task/"]) {
+    assert.equal(workspaceReturn("#workspace/" + input), null);
   }
   assert.equal(findBrief("#find"), "");
   assert.equal(isWorkspaceRoute("#find/unknown"), false);

@@ -1,0 +1,120 @@
+/* Keep job ownership, approval and the next action in the same reading order. */
+#view:has(.job-board) {max-width:750px;margin-top:clamp(24px,5vh,65px)}
+.job-meta,.job-meta a,.job-mode,.job-buttons,.job-link,.job-foot,.job-person,.job-scenarios,.job-check,.job-hints,.job-notes h3 {display:flex;align-items:center}
+.job-meta,.job-foot {justify-content:space-between;font-size:13px;color:var(--muted);gap:14px}
+.job-meta a {gap:5px;font-weight:500}
+.job-meta>span {flex:none}
+.job-meta svg,.job-link i svg {width:13px;height:13px}
+#view .job-board>h1 {margin:13px 0 6px}
+.job-mode {gap:7px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+#view .job-mode a {color:inherit}
+.job-lead {margin:25px 0 29px;padding:21px 24px;border-radius:16px;background:#eaf1eb;position:relative}
+.job-board.waiting .job-lead {background:#fbf1d9}
+.job-board.closed .job-lead {background:#eef0ed}
+.job-message {display:flex;align-items:center;gap:15px}
+.job-symbol {display:grid;place-items:center;flex:none;width:42px;height:46px;color:white;background:#28483c;clip-path:polygon(50% 0,97% 24%,97% 76%,50% 100%,3% 76%,3% 24%)}
+.waiting .job-symbol {background:#77530f}
+.closed .job-symbol {background:#68746e}
+.job-symbol svg {width:23px;height:23px}
+#view .job-message h2 {font-size:17px;letter-spacing:-.02em}
+#view .job-message p {font-size:13px;margin:3px 0 0;color:#4f5e55}
+#view .waiting .job-message p {color:#695834}
+.job-wave {margin:0 9px 0 auto;display:flex;align-items:center;gap:3px;color:#4b876c}
+.job-wave span {width:2px;background:currentColor;border-radius:6px;animation:voice-level 1.45s ease-in-out infinite alternate}
+@keyframes voice-level {from{transform:scaleY(.38);opacity:.55}to{transform:scaleY(1);opacity:1}}
+.job-buttons {gap:10px 21px;margin:16px 0 0 57px;flex-wrap:wrap;font-size:13px}
+.job-buttons:empty {display:none}
+#view .job-buttons a.secondary,#view .job-buttons button.secondary {border-color:#cbd8cd}
+#view .job-alt {font-weight:500}
+#view .job-attention {color:#79520e;background:#fff0cc}
+.job-columns {display:grid;grid-template-columns:1fr 1.28fr;gap:38px}
+#view .job-board :is(.job-activity,.job-brief,.job-result) h2,#view .job-brief h2 {font-size:14px}
+.job-activity ol {list-style:none;display:grid;padding:0;margin:16px 0 0}
+.job-activity li {display:flex;align-items:flex-start;gap:12px;position:relative;font-size:13px;color:#425246;padding-bottom:14px}
+.job-activity li:last-child {padding-bottom:0}
+.job-activity li>span {display:grid;place-items:center;flex:none;margin-top:2px;width:16px;height:16px;border:1px solid #c9d1cc;border-radius:50%;background:var(--paper);z-index:1}
+.job-activity li:not(:last-child):before {content:'';position:absolute;top:16px;bottom:-3px;left:7.5px;width:1px;background:#dce1dc}
+.job-activity .past span {background:#38745a;color:white;border-color:#38745a}
+.job-activity .past svg {width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.job-activity .next {color:#737d78}
+.job-activity .present {font-weight:550;color:var(--deep)}
+.job-activity .present span {background:#307959;box-shadow:0 0 0 3px #e0eee8;border:3px solid var(--paper)}
+.waiting .job-activity .present span {background:#ad740d;box-shadow:0 0 0 3px #fae9bd}
+.job-columns .job-brief {padding-left:32px;border-left:1px solid var(--rule)}
+.job-person {gap:10px;margin:14px 0 11px;font-size:13px}
+.job-person :is(strong,small) {display:block}
+.job-person .avatar {width:32px;height:32px}
+#view .job-brief p {font-size:13px;color:#46564e;line-height:1.6}
+#view .job-link {display:inline-flex;gap:4px;font-size:13px;font-weight:500}
+.job-brief .job-link {margin-top:9px}
+.job-foot {margin:26px 0 0;padding:15px 0 0;border-top:1px solid var(--rule);font-size:12px}
+#view .job-foot .text-btn {color:var(--deep)}
+#view .job-foot .text-btn:hover {text-decoration:underline;text-underline-offset:3px}
+.job-scenarios {margin-top:23px;gap:4px;flex-wrap:wrap;padding:7px;border:1px dashed #d2dbd2;border-radius:12px;font-size:12px;color:#616b63}
+.job-scenarios>span {margin-inline:6px 9px}
+.job-scenarios a {padding:6px 9px;border-radius:7px}
+.job-scenarios a[aria-current],.job-scenarios a:hover {background:#e8eee9;font-weight:500}
+.job-scenarios .job-replay {margin-left:auto}
+.job-notes,.job-editor,.job-result {margin:24px 0 30px}
+.job-notes {padding:12px 16px;border-left:2px solid #ab8743;background:#f8f5ed;font-size:13px;white-space:pre-wrap}
+.job-notes h3 {gap:8px}
+#view .job-notes p {margin-bottom:0}
+#view .job-editor {gap:13px}
+#view .job-editor small {line-height:1.55}
+#view .job-check {display:flex;gap:8px;cursor:pointer}
+.job-hints {flex-wrap:wrap;gap:8px}
+#view .job-hints .secondary {padding:7px 11px;font-size:12px;font-weight:450}
+.job-result {padding:19px 23px;background:white;border-radius:14px;border:1px solid var(--rule)}
+#view .job-result p {font-size:14px;margin:10px 0 0;color:var(--ink);line-height:1.75}
+.job-post {display:flex;gap:14px;border-bottom:1px solid var(--rule);padding:19px 0}
+.job-post i {border-radius:9px;background:#eaf1eb;color:#295538;padding:6px;align-self:flex-start}
+.job-post small {margin-left:12px}
+#view .job-post p {white-space:pre-wrap;color:#43514a;line-height:1.7}
+#view .job-thread .fine {margin-top:20px}
+@media(max-width:1020px){
+  .job-columns {gap:24px}
+  .job-columns .job-brief {padding-left:24px}
+  .job-wave {display:none}
+}
+@media(max-width:700px){
+  #view:has(.job-board) {margin-top:18px}
+  .job-columns {grid-template-columns:minmax(0,1fr);gap:22px}
+  .deciding .job-columns .job-brief {order:-1;padding:0 0 18px;border:0;border-bottom:1px solid var(--rule)}
+  .job-columns .job-brief {padding:19px 0 0;border-top:1px solid var(--rule);border-left:none}
+  .job-lead {padding:18px 16px;margin:20px 0 22px}
+  .job-symbol {width:33px;height:36px}
+  .job-symbol svg {width:19px;height:19px}
+  .job-message {gap:10px;align-items:flex-start}
+  #view .job-message h2 {font-size:16px}
+  .job-buttons {margin:14px 0 0;gap:8px 18px}
+  .job-buttons .job-alt,.job-link,.job-scenarios a {min-height:40px;display:inline-flex;align-items:center}
+  .job-activity li {padding-bottom:11px}
+  .job-activity ol {margin-top:13px}
+  .job-brief .job-link {margin-top:0}
+  .job-foot {margin-top:16px;padding-top:9px}
+  .job-scenarios {margin-top:16px;justify-content:center}
+  .job-scenarios>span {width:100%;padding-top:4px;text-align:center}
+  .job-scenarios .job-replay {margin-left:0}
+  .job-hints button {width:100%}
+  .job-result {padding:15px}
+  #view .job-result p {line-height:1.6}
+  .job-post small {display:block;margin:0}
+}
+@media(prefers-reduced-motion:reduce){.job-wave span {animation:none}}
+.job-wave span:nth-child(1) {height:6px;animation-delay:-0.00s}
+.job-wave span:nth-child(2) {height:12px;animation-delay:-0.24s}
+.job-wave span:nth-child(3) {height:8px;animation-delay:-0.48s}
+.job-wave span:nth-child(4) {height:18px;animation-delay:-0.72s}
+.job-wave span:nth-child(5) {height:30px;animation-delay:-0.96s}
+.job-wave span:nth-child(6) {height:14px;animation-delay:-1.20s}
+.job-wave span:nth-child(7) {height:22px;animation-delay:-1.44s}
+.job-wave span:nth-child(8) {height:10px;animation-delay:-1.68s}
+.job-wave span:nth-child(9) {height:28px;animation-delay:-1.92s}
+.job-wave span:nth-child(10) {height:38px;animation-delay:-2.16s}
+.job-wave span:nth-child(11) {height:26px;animation-delay:-2.40s}
+.job-wave span:nth-child(12) {height:12px;animation-delay:-2.64s}
+.job-wave span:nth-child(13) {height:20px;animation-delay:-2.88s}
+.job-wave span:nth-child(14) {height:8px;animation-delay:-3.12s}
+.job-wave span:nth-child(15) {height:16px;animation-delay:-3.36s}
+.job-wave span:nth-child(16) {height:10px;animation-delay:-3.60s}
+.job-wave span:nth-child(17) {height:5px;animation-delay:-3.84s}
