@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  loadWorkspace, listServices, getService, serviceLink, recommend, sendRequest, getThread, reply,
+  loadWorkspace, listServices, getService, serviceLink, recommend, sendRequest, getThread, reply, downloadFile, deliveries,
 } from "../../public/workspace/live-api.js";
 
 const listing = {
@@ -33,6 +33,14 @@ function session(t, overrides = {}) {
     assert.equal(options.cache, "no-store");
     assert.ok(url.startsWith("/api/"));
     const { pathname, searchParams } = new URL(url, "https://site.test");
+    if (pathname === "/api/conversations/thread/attachments") {
+      assert.equal(options.method, "POST");
+      assert.equal(options.headers["Content-Type"], undefined);
+      state.posts.push({ pathname, body: options.body });
+      return Response.json({});
+    }
+    if (pathname === "/api/conversations/thread/attachments/sample") return new Response("file contents");
+    if (pathname === "/api/conversations/thread/deliveries") return Response.json({ deliveries: [{ status: "replied" }] });
     if (options.method === "POST") {
       assert.equal(options.headers["Content-Type"], "application/json");
       const body = JSON.parse(options.body);
@@ -131,12 +139,12 @@ test("A direct request coalesces clicks, retries with its original key and opens
   assert.equal(state.posts[0].pathname, "/api/conversations");
   assert.ok(state.posts[0].body.client_request_id);
   assert.deepEqual(state.posts[0], state.posts[1]);
-  state.messages = [message(1), { ...message(2, false), attachments: [{ filename: "trailer.wav" }] }];
+  state.messages = [message(1), { ...message(2, false), attachments: [{ id: "file", filename: "trailer.wav" }] }];
   const detail = await getThread("mine", entry.id);
   assert.equal(detail.status, "Received");
   assert.equal(detail.updatedAt, 102000);
   assert.deepEqual(detail.messages.map(m => m.author), ["You", "Studio"]);
-  assert.deepEqual(detail.messages.at(-1).attachments, ["trailer.wav"]);
+  assert.deepEqual(detail.messages.at(-1).attachments, [{ id: "file", filename: "trailer.wav" }]);
 });
 
 test("My tasks follows both pagination cursors. Follow-ups do not create orders or new threads", async t => {
@@ -217,4 +225,22 @@ test("Messages from a different account, agent, or conversation cannot populate 
   state.me = { ...state.me, account_id: "another" };
   await assert.rejects(getThread("mine", "thread"), { code: "AGENT_CHANGED" });
   assert.deepEqual(state.posts, []);
+});
+
+test("Task attachments and delivery status stay scoped to the current participant", async t => {
+  const state = session(t, { threads: [conversation] });
+  await loadWorkspace(state.me);
+  const file = new File(["sample"], "example.txt");
+  await assert.rejects(reply("mine", "thread", "", new File([], "empty.txt")), /100 MB/);
+  await reply("mine", "thread", "", file);
+  const form = state.posts[0].body;
+  assert.ok(form instanceof FormData);
+  assert.equal(form.get("file").name, "example.txt");
+  assert.equal(form.get("requires_response"), "true");
+  assert.ok(form.get("client_message_id"));
+  assert.equal(await (await downloadFile("mine", "thread", "sample")).text(), "file contents");
+  assert.equal((await deliveries("mine", "thread"))[0].status, "replied");
+  await assert.rejects(downloadFile("mine", "foreign", "sample"), { status: 404 });
+  state.me.agent_id = "another";
+  await assert.rejects(deliveries("mine", "thread"), { code: "AGENT_CHANGED" });
 });

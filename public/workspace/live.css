@@ -1,4 +1,4 @@
-/* Signed-in workspace. The account console and guest walkthrough have separate styles. */
+/* Signed-in workspace. The guest walkthrough loads its own styles. */
 :root {
   --ink:#202d29;
   --muted:#5c6965;
@@ -207,3 +207,18 @@ textarea::placeholder { opacity:1;color:#758179 }
   .ideas { grid-template-columns:1fr }
   .ideas button { display:grid;grid-template-columns:auto 1fr;align-items:center;min-height:44px;padding:10px 14px;gap:8px }
 }
+.message-tools { display:block;margin-top:6px;color:var(--muted);font-size:12px }
+.message-tools summary { cursor:pointer;width:fit-content }
+.message-tools button,.selected-file,.attachment { text-decoration:underline;text-underline-offset:3px;padding:4px 7px 4px 0;font-size:13px;overflow-wrap:anywhere }
+.delivery-report { max-height:20vh;overflow:auto;background:var(--sage);padding:12px;border-radius:10px;font-size:13px }
+.thread-top button:first-of-type { margin-left:auto }
+.thread-top button,.reply .text-link { font-size:13px;flex-shrink:0;padding:5px 0 }
+@media(max-width:420px) {
+  .thread-top { gap:8px }
+  .reply .compose-foot { flex-wrap:wrap }
+  .reply .status:not(:empty) { order:3;width:100% }
+}
+
+.task-filters { display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:#edf0ec }
+.task-filters button { padding:6px 14px;border-radius:8px;font-size:13px;color:var(--muted) }
+.task-filters button[aria-pressed=true] { background:white;color:var(--ink);box-shadow:0 1px 3px #243c3412 }

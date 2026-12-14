@@ -1,0 +1,15 @@
+body:has(#login-panel:not([hidden])) {
+  color-scheme:light;background:#fbfbfa;color:#202d29;
+  font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif
+}
+#login-panel {
+  --ink:#202d29;--muted:#5c6965;--paper:#fff;--line:#dfe3df;--field-line:#cdd6cf;
+  --accent:#243c34;--action:#243c34;--action-text:#fff;--action-hover:#355849;width:min(100%,368px);
+}
+#login-panel .auth-brand img { width:128px;height:auto }
+#login-panel .auth-heading h1 { font-size:25px;font-weight:550;letter-spacing:-.025em }
+#login-panel :is(button,input) { border-radius:10px }
+#login-panel :is(.primary,input) { min-height:42px }
+#login-panel input { background:white;color:var(--ink) }
+#login-panel .auth-options button { background:transparent }
+#login-panel .muted { color:var(--muted) }

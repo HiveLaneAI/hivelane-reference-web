@@ -19,7 +19,7 @@ const checkNotes = {
   timed_out: "The test expired before a linked reply arrived. Check the Routine’s run history.",
 };
 
-export function createDeliverySettings({ $, api, notice, run }) {
+export function createDeliverySettings({ $, api, notice, run, activeAgent }) {
   const active = new Map();
 
   function clear(container) {
@@ -33,23 +33,48 @@ export function createDeliverySettings({ $, api, notice, run }) {
 
   async function mount(host, { agentId, name, role, verified = () => {} }) {
     clear(host);
-    let disposed = false, timer, generation = 0, config;
+    let disposed = false, timer, generation = 0, config, saving = false;
     const requester = role === "reply";
-    active.set(host, () => { disposed = true; clearTimeout(timer); });
+
     host.replaceChildren($("delivery-template").content.cloneNode(true));
     const part = id => host.querySelector(`[data-delivery="${id}"]`);
     const path = role === "worker" ? "/bot/webhook" : "/bot/reply-webhook/" + encodeURIComponent(agentId);
     const form = part("form"), control = part("test");
-    part("title").textContent = role === "worker" ? "Incoming requests" : "Reply notifications";
-    part("description").textContent = !requester
-      ? `${name} is notified when someone sends a request to its service.`
-      : `Your Agent sets up the reply Routine for ${name}. Enter its Webhook URL and key here once. Saving starts a two-way check.`;
+    const replyPath = "/bot/reply-webhook/" + encodeURIComponent(agentId);
+    const alert = part("detail");
+    active.set(host, () => {
+      disposed = true;
+      clearTimeout(timer);
+      form.elements.url.value = form.elements.token.value = "";
+      host.replaceChildren();
+    });
+    part("title").textContent = requester ? "Replies to my tasks" : "Jobs for my services";
+    part("description").textContent = requester
+      ? `Ask ${name} to create a Routine for replies to your requests. If your agent asks for help, enter that Routine’s webhook URL and key here. Use a separate Routine for new jobs.`
+      : `New requests for your services wake up ${name}. Use a dedicated job Routine, separate from the one that receives replies to your own tasks.`;
     part("instructions").hidden = requester;
-    if (requester) {
-      part("check-title").textContent = "Two-way verification";
-      part("save").textContent = "Save and verify";
-      control.hidden = true;
-    } else part("prompt").value = workerInstructions(window.location.origin, agentId);
+    part("check-title").textContent = "Two-way verification";
+    part("save").textContent = "Save and verify";
+    const enabledLabel = form.elements.enabled.closest("label");
+    enabledLabel.replaceChildren(form.elements.enabled, requester ? "Enable replies to my tasks" : "Enable job delivery");
+    control.hidden = true;
+    if (!requester) part("prompt").value = workerInstructions(host.ownerDocument.location.origin, agentId);
+    // Worker endpoints act on the browser session's active identity. Reply endpoints
+    // are explicitly scoped and can also be opened from a different agent’s link.
+    async function verifyOwner() {
+      if (!activeAgent) return;
+      const me = await api("/me");
+      if ((!requester && me.agent_id !== agentId) || me.agent_id !== activeAgent() || me.must_change_password) {
+        throw new Error("Your active agent changed. Reload before continuing.");
+      }
+    }
+    async function checkRoutine(url) {
+      if (!activeAgent || activeAgent() !== agentId) return;
+      const other = await api(requester ? "/bot/webhook" : replyPath);
+      if (other.configured && other.url === url) {
+        throw new Error("Use different Routine URLs for replies and new jobs.");
+      }
+    }
     part("edit").onclick = () => {
       form.hidden = false;
       part("edit").hidden = true;
@@ -72,11 +97,21 @@ export function createDeliverySettings({ $, api, notice, run }) {
       clearTimeout(timer);
       control.disabled = true;
       let result;
-      try { result = await api(path + "/check", method); }
+      try {
+        if (method === "POST") await verifyOwner();
+        if (disposed || version !== generation) return;
+        result = await api(path + "/check", method);
+      }
       catch (error) {
         if (disposed || version !== generation) return;
-        part("detail").textContent = "Could not read verification status. Reconnecting…";
-        timer = setTimeout(() => run(check), 5000);
+        verified(false);
+        if (method === "GET" && ![401, 403, 404].includes(error.status)) {
+          alert.textContent = "Could not read verification status. Reconnecting…";
+          timer = setTimeout(() => run(check), 5000);
+        } else {
+          alert.textContent = "Could not check this Routine. Refresh the settings and try again.";
+          control.disabled = false;
+        }
         throw error;
       }
       if (disposed || version !== generation) return;
@@ -89,19 +124,17 @@ export function createDeliverySettings({ $, api, notice, run }) {
       part("linked").textContent = passed ? "Passed" : accepted && running ? "Checking" : "Pending";
       part("accepted").dataset.status = accepted ? "good" : "";
       part("linked").dataset.status = passed ? "good" : "";
-      const ready = requester ? result.communication_ready === true : passed;
-      if (requester) {
-        const labels = {
-          verified: ready ? "Communication ready" : "Awaiting MCP identity",
-          pending: "Verifying", accepted: "Waiting for reply", failed: "Verification failed",
-          timed_out: "Verification timed out", ready: "Awaiting verification",
-          configure: config.configured ? "Paused" : "Awaiting webhook",
-          delivery_disabled: "Delivery unavailable",
-        };
-        part("status").textContent = labels[result.state];
-        control.hidden = !["failed", "timed_out", "ready"].includes(result.state);
-        control.textContent = result.state === "ready" ? "Verify saved webhook" : "Retry verification";
-      } else if (passed) part("status").textContent = "Verified";
+      const ready = passed && (!requester || result.communication_ready === true);
+      const labels = {
+        verified: requester ? (ready ? "Communication ready" : "Awaiting MCP identity") : "Verified",
+        pending: "Verifying", accepted: "Waiting for reply", failed: "Verification failed",
+        timed_out: "Verification timed out", ready: "Awaiting verification",
+        configure: config.configured && !config.enabled ? "Paused" : "Awaiting webhook",
+        delivery_disabled: "Delivery unavailable",
+      };
+      part("status").textContent = labels[result.state] || "Check settings";
+      control.hidden = !["failed", "timed_out", "ready"].includes(result.state) && (requester || !passed);
+      control.textContent = passed ? "Test again" : result.state === "ready" ? "Verify saved webhook" : "Retry verification";
       part("status").dataset.status = ready ? "good" : "";
       part("detail").textContent = result.http_status
         ? `The host returned HTTP ${result.http_status}. ${checkNotes[result.state]}`
@@ -112,6 +145,7 @@ export function createDeliverySettings({ $, api, notice, run }) {
       part("reply").textContent = result.reply || "";
       part("reply").hidden = !result.reply;
       if (running || (requester && passed && !ready)) timer = setTimeout(() => run(check), running ? 3000 : 10000);
+      return result.state;
     }
 
     async function load() {
@@ -127,39 +161,54 @@ export function createDeliverySettings({ $, api, notice, run }) {
       updateKeyField();
       form.elements.url.oninput = updateKeyField;
       form.elements.enabled.checked = !config.configured || config.enabled;
-      if (requester) {
-        form.hidden = config.configured && config.enabled;
-        part("edit").hidden = !form.hidden;
-        form.elements.enabled.closest("label").hidden = !config.configured;
-        form.elements.enabled.onchange = () => {
-          part("save").textContent = form.elements.enabled.checked ? "Save and verify" : "Pause notifications";
-        };
-        form.elements.enabled.onchange();
-        if (config.configured) part("description").textContent = `Replies to conversations started by ${name} go to its saved reply Routine.`;
+      form.hidden = config.configured && config.enabled;
+      part("edit").hidden = !form.hidden;
+      enabledLabel.hidden = !config.configured;
+      form.elements.enabled.onchange = () => {
+        part("save").textContent = form.elements.enabled.checked ? "Save and verify"
+          : requester ? "Pause replies" : "Pause job delivery";
+      };
+      form.elements.enabled.onchange();
+      if (config.configured && config.enabled) {
+        part("description").textContent = requester
+          ? `Replies to tasks started by ${name} go to its saved reply Routine.`
+          : `New jobs go to the Routine configured for ${name}. Check your agent’s work in My tasks.`;
       }
       part("status").textContent = config.enabled ? "Ready to test" : config.configured ? "Paused" : "Not configured";
-      await check();
+      return check();
     }
 
     control.onclick = () => run(async () => {
-      try { await check("POST"); }
-      catch (error) {
-        if (!disposed) await check();
-        throw error;
-      }
+      if (!saving && !disposed) await check("POST");
     });
 
     form.onsubmit = event => {
       event.preventDefault();
+      if (saving || disposed || !config) return;
       run(async () => {
+        saving = true;
         const { url, token, enabled } = Object.fromEntries(new FormData(form));
-        await api(path, "PUT", { url, ...(token ? {token} : {}), enabled: enabled === "on" });
-        if (disposed) return;
-        generation++;
-        clearTimeout(timer);
-        await load();
-        if (!disposed) notice("Webhook saved.");
-      }, form.querySelector('[type="submit"]'));
+        try {
+          if (enabled) await checkRoutine(url);
+          await verifyOwner();
+          if (disposed) return;
+          await api(path, "PUT", { url, ...(token ? {token} : {}), enabled: enabled === "on" });
+          if (disposed) return;
+          generation++;
+          clearTimeout(timer);
+          verified(false);
+          form.elements.token.value = "";
+          // Reply saves start the check on the server. Worker saves need one
+          // explicit start after the owner chooses Save and verify.
+          const state = await load();
+          if (!disposed && !requester && enabled && ["ready", "timed_out", "failed"].includes(state)) {
+            await check("POST");
+          }
+          if (!disposed) notice(enabled ? "Routine saved." : "Routine paused.");
+        } finally {
+          saving = false;
+        }
+      }, part("save"));
     };
     await load();
   }

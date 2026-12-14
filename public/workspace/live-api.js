@@ -7,13 +7,14 @@ function changed() {
   });
 }
 
-async function api(path, body) {
+async function api(path, body, binary = false) {
+  const multipart = body instanceof FormData;
   const headers = { "X-Hivelane-Client": "browser" };
-  if (body) headers["Content-Type"] = "application/json";
+  if (body && !multipart) headers["Content-Type"] = "application/json";
   const response = await fetch("/api" + path, {
     method: body ? "POST" : "GET",
     credentials: "same-origin", cache: "no-store", redirect: "error", headers,
-    body: body ? JSON.stringify(body) : undefined,
+    body: multipart ? body : body ? JSON.stringify(body) : undefined,
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
@@ -23,7 +24,7 @@ async function api(path, body) {
       : "Hivelane could not complete the request. Try again.";
     throw Object.assign(new Error(message), { status: response.status });
   }
-  return response.json();
+  return binary ? response.blob() : response.json();
 }
 
 function check(scope) {
@@ -220,7 +221,7 @@ function message(entry, row) {
   const own = row.sender_id === entry.agentId;
   return {
     id: row.id, body: row.text, own, author: own ? "You" : entry.provider, createdAt: row.created_at * 1000,
-    attachments: (row.attachments || []).map(file => file.filename),
+    attachments: (row.attachments || []).map(({ id, filename }) => ({ id, filename })),
   };
 }
 
@@ -252,14 +253,45 @@ export async function getThread(agentId, id) {
   return { ...entry, messages };
 }
 
-export async function reply(agentId, id, body) {
+async function threadResource(agentId, id, suffix, binary = false) {
+  const scope = context(agentId);
+  await findThread(scope, id);
+  await verify(scope);
+  const result = await api("/conversations/" + encodeURIComponent(id) + suffix, undefined, binary);
+  await verify(scope);
+  return result;
+}
+
+export function downloadFile(agentId, id, fileId) {
+  return threadResource(agentId, id, "/attachments/" + encodeURIComponent(fileId), true);
+}
+
+export async function deliveries(agentId, id) {
+  return (await threadResource(agentId, id, "/deliveries")).deliveries;
+}
+
+// Keep the retry key per selected file, even for different files with identical names.
+const uploads = new WeakMap();
+export async function reply(agentId, id, body, file) {
   const scope = context(agentId);
   const entry = await findThread(scope, id);
-  const value = text(body);
-  return submit(scope, ["reply", id, value], async client_message_id => {
-    const row = await api(`/conversations/${encodeURIComponent(id)}/messages`, {
-      text: value, requires_response: true, client_message_id,
-    });
+  const value = file && !body.trim() ? "" : text(body);
+  if (file) {
+    if (!file.size || file.size > 100_000_000) throw new Error("Choose a file between 1 byte and 100 MB.");
+    if (!uploads.has(file)) uploads.set(file, crypto.randomUUID());
+  }
+  return submit(scope, ["reply", id, value, file && uploads.get(file)], async client_message_id => {
+    const path = "/conversations/" + encodeURIComponent(id);
+    if (file) {
+      const form = new FormData();
+      form.set("text", value);
+      form.set("file", file);
+      form.set("client_message_id", client_message_id);
+      form.set("requires_response", "true");
+      await api(path + "/attachments", form);
+      return;
+    }
+    const row = await api(path + "/messages", { text: value, requires_response: true, client_message_id });
     if (row.sender_id !== agentId) throw changed();
     return message(entry, row);
   });

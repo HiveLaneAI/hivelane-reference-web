@@ -1,0 +1,133 @@
+/* Member pages share the signed-in workspace’s type, colors and form controls. */
+:is(#tab-network,#settings-profile,#settings-sources) {
+  min-width:0;
+  overflow-wrap:anywhere;
+  container-type:inline-size;
+}
+.network-head,.member-heading,.network-person,.net-inline,
+:is(#contacts-list,#profile-link-list,#google-match-list) .settings-item,
+:is(#source-list,#grant-list)>div {
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
+}
+.network-head>:first-child:not(button),.member-link,.member-heading>div,.net-inline>label,.net-inline>input {
+  flex:1 1 160px;min-width:0;
+}
+.network-head p { margin-top:6px }
+:is(#tab-network,#settings-profile,#settings-sources) .muted { font-size:13px;line-height:1.55 }
+:is(#tab-network,#settings-profile,#settings-sources) p:empty { display:none }
+.net-link { font-size:13px;color:var(--deep);font-weight:500;width:fit-content }
+.net-link:hover,.member-link:hover strong,.member-link:focus-visible strong,
+#profile-link-list a { text-decoration:underline;text-underline-offset:3px }
+.network-nav { display:flex;gap:5px 22px;flex-wrap:wrap;border-bottom:1px solid var(--rule) }
+.network-nav a {
+  display:inline-flex;align-items:center;min-height:40px;color:var(--muted);
+  font-size:13px;padding:8px 1px;border-bottom:2px solid transparent;
+}
+.network-nav a:hover { color:var(--deep) }
+.network-nav a[aria-current] { color:var(--ink);font-weight:550;border-color:var(--gold) }
+#tab-network [data-network-page] { min-width:0;display:grid;gap:15px;grid-template-columns:minmax(0,1fr) }
+#tab-network [data-network-page]>h2+p,.network-head+p { margin-top:-7px }
+#tab-network .network-controls {
+  display:grid;gap:10px;margin-top:6px;padding:17px 18px;
+  border-radius:12px;background:#f1f4f0;border:1px solid var(--rule);
+}
+:is(#tab-network,#settings-profile,#settings-sources) .actions { margin-top:0 }
+:is(#tab-network,#settings-profile,#settings-sources) .checkbox-label { display:flex;align-items:flex-start;gap:8px;margin:0;font-size:13px;font-weight:400 }
+:is(#tab-network,#settings-profile,#settings-sources) .checkbox-label input { flex:none;accent-color:var(--deep);margin:2px 0 0 }
+#network-more { justify-self:start }
+#contact-search,#mutual-search,#network-search,#network-worker-search { min-width:0 }
+#tab-network .net-inline,#settings-profile .net-inline { display:flex;align-items:flex-end;gap:10px }
+#friend-request-form+p { margin-top:-6px }
+#profile-link-form>label:nth-child(2) { flex-grow:1.6 }
+#tab-network .net-filters {
+  display:flex;align-items:center;flex-wrap:wrap;gap:2px;background:#f0f2ef;
+  flex:0 1 auto;border-radius:10px;padding:3px;
+}
+#tab-network .net-filters button {
+  min-height:33px;font-size:13px;font-weight:500;white-space:nowrap;justify-content:center;
+  color:var(--muted);padding:6px 12px;border-radius:8px;background:transparent;border:0;
+}
+#tab-network .net-filters button[aria-pressed=true] { color:var(--ink);background:white;box-shadow:0 1px 3px #18271d17 }
+#tab-network .net-filters button:hover { color:var(--deep) }
+#tab-network .friend-table { border-collapse:collapse;width:100%;font-size:13px;text-align:left }
+.friend-table thead { color:var(--muted);font-size:12px }
+.friend-table :is(th,td) { padding:13px 9px;font-weight:400 }
+.friend-table th:first-child { padding-left:0;min-width:158px }
+.friend-table :is(td,th):last-child { padding-right:0;text-align:right;white-space:nowrap }
+.friend-table tbody tr,.network-person,.settings-item+.settings-item { border-top:1px solid var(--rule) }
+:is(#tab-network,#settings-profile,#settings-sources) .settings-item { padding:14px 0 }
+:is(#contacts-list,#profile-link-list,#google-match-list) .settings-item>.actions { gap:12px }
+#contacts-list>.muted { margin-top:10px }
+.member-link,.member-heading { display:flex;align-items:center;gap:12px;min-width:0 }
+.member-link { width:fit-content;flex-grow:0;flex-basis:auto;color:var(--ink) }
+.member-link>span:last-child { min-width:0;overflow-wrap:anywhere }
+.member-link strong { font-size:14px }
+.member-note { display:block;font-size:12px;margin-top:3px }
+.member-avatar {
+  position:relative;overflow:hidden;flex:none;display:inline-grid;place-items:center;vertical-align:middle;
+  width:36px;height:36px;border-radius:50%;color:var(--deep);background:var(--sage);font-size:14px;font-weight:550;
+}
+.member-avatar img { position:absolute;inset:0;width:100%;height:100%;object-fit:cover }
+#network-member .member-heading { padding:9px 0 20px;border-bottom:1px solid var(--rule) }
+.member-heading .member-avatar { width:52px;height:52px;font-size:20px;color:#805b1e;background:#f8edd3 }
+#network-member .member-heading h2 { font-size:21px }
+#network-member section>p { margin-top:7px;white-space:pre-wrap }
+#network-member .member-contact-details {
+  display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;font-size:13px;
+  padding:13px 16px;margin:2px 0 8px;background:#f1f4f1;border-radius:10px;
+}
+.member-contact-details dt { color:var(--muted) }
+.member-contact-details dd { margin:0 }
+#tab-network .grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px }
+#network-member .grid { margin-top:10px }
+#tab-network .worker-tile { min-width:0;align-content:start }
+#tab-network .worker-service { border-top:1px solid var(--rule);padding-top:12px;width:100% }
+#tab-network .worker-service a { display:block;font-weight:550;line-height:1.4 }
+#tab-network .worker-service a:hover { text-decoration:underline;text-underline-offset:3px }
+#tab-network .worker-service p { margin-top:4px }
+#settings-profile,#settings-sources { max-width:680px;margin-inline:auto;width:100% }
+:is(#settings-profile,#settings-sources) .network-head>h2 { letter-spacing:-.02em;font-size:24px }
+#settings-profile .member-heading { justify-content:flex-start }
+#settings-profile .member-heading>div { flex:0 1 auto }
+#member-remove-photo { display:block;padding:3px 0 }
+#member-bio-count { font-variant-numeric:tabular-nums }
+#google-imported-profile,#facebook-imported-profile { display:grid;gap:10px }
+#google-matches summary,#manual-source-settings summary { cursor:pointer;font-weight:550 }
+#google-matches[open] summary { margin-bottom:12px }
+#manual-source-settings>form { padding-top:14px }
+#settings-sources .net-separator { padding-top:15px;border-top:1px solid var(--rule) }
+#settings-sources .net-separator>.checkbox-label+p { margin-top:8px }
+#settings-sources :is(#grant-list,#source-list)>div { padding-block:9px }
+:is(#connector-sync-list,#source-list,#grant-list,#profile-link-list):empty { display:none }
+.network-confirm { color:var(--ink);width:min(400px,calc(100% - 32px));border:0;border-radius:16px;padding:22px;box-shadow:0 10px 50px #1d2c231f }
+.network-confirm::backdrop { background:#19201c55 }
+.network-confirm p { margin-top:10px;font-size:14px }
+.network-confirm .actions { justify-content:flex-end }
+.network-confirm .primary { background:#923e31;color:white }
+@container (max-width:680px) {
+  .network-nav { gap:0 14px }
+  .friend-table thead { position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden }
+  .friend-table :is(tbody,tr,td,th) { display:block }
+  .friend-table tbody tr {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+    gap:5px 10px;padding-block:13px;
+  }
+  .friend-table tbody :is(td,th) { padding:0;min-width:0 }
+  .friend-table td:not(:last-child) { grid-column:1/-1 }
+  .friend-table td:nth-child(3),.friend-table td:nth-child(4) { color:var(--muted);font-size:12px }
+  .friend-table tbody td:last-child { grid-row:1;grid-column:2 }
+  .friend-table .member-link { width:auto }
+  .net-inline>label { flex-basis:100% }
+}
+@container (max-width:470px) {
+  #tab-network .network-nav { display:grid;grid-template-columns:1fr 1fr }
+  #tab-network .network-nav a { padding-block:9px }
+  #tab-network .network-controls { padding:14px }
+  #tab-network .net-filters { max-width:100% }
+  #settings-profile .member-heading { flex-basis:100% }
+  #tab-network .net-filters button { flex:1 1 auto;font-size:12px;padding-inline:5px;min-height:38px }
+  #contacts-list .settings-item .actions { width:100%;justify-content:space-between }
+  #contacts-list .settings-item>.member-link { flex-basis:100% }
+  #friend-request-form button { flex-grow:1 }
+  #tab-network input:not([type=checkbox]),:is(#settings-profile,#settings-sources) :is(input:not([type=checkbox]),textarea,select) { font-size:16px }
+}

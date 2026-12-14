@@ -1,4 +1,4 @@
-import { memberLink, memberPhoto } from "./member-profile.js";
+import { matchesMember, memberLink, memberPath, memberPhoto } from "./member-profile.js";
 
 export function createCommunity({ $, api, node, button, form, notice, run, openNetwork }) {
   const facebookFields = $("facebook-import-form").elements;
@@ -24,49 +24,104 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     row.append(details, controls);
     return row;
   }
-  async function loadContacts() {
-    const { received, sent, contacts } = await api("/account/contacts");
-    const list = $("contacts-list");
-    list.replaceChildren();
-    const remove = (row, label) => button(label, async () => {
-      await api("/account/contacts/" + row.id, "DELETE");
+  function confirmRemoval(title, explanation, label) {
+    const dialog = node("dialog", undefined, "network-confirm");
+    const heading = node("h2", title);
+    heading.id = "network-confirm-title";
+    dialog.setAttribute("aria-labelledby", heading.id);
+    const actions = node("div", undefined, "actions");
+    const cancel = node("button", "Cancel");
+    const remove = node("button", label, "primary");
+    cancel.type = remove.type = "button";
+    cancel.onclick = () => dialog.close();
+    remove.onclick = () => dialog.close("confirm");
+    actions.append(cancel, remove);
+    dialog.append(heading, node("p", explanation), actions);
+    dialog.ownerDocument.body.append(dialog);
+    return new Promise(resolve => {
+      const close = () => dialog.close();
+      window.addEventListener("hashchange", close, { once: true });
+      dialog.onclose = () => {
+        window.removeEventListener("hashchange", close);
+        dialog.remove();
+        resolve(dialog.returnValue === "confirm");
+      };
+      dialog.showModal();
+    });
+  }
+
+  let selected = "contacts";
+  const search = $("contact-search");
+  const panels = [
+    ["contacts", "friends-all", "Friends", "Accepted friend requests will appear here."],
+    ["received", "friends-received", "Received", "No incoming requests."],
+    ["sent", "friends-sent", "Sent", "No pending requests."],
+  ];
+
+  function friendRow(row, group) {
+    const path = "/account/contacts/" + encodeURIComponent(row.id);
+    const remove = label => button(label, async () => {
+      if (group === "contacts" && !await confirmRemoval("Remove " + row.display_name + "?",
+        "You’ll no longer appear in each other’s friend lists. Existing conversations will stay available.", "Remove friend")) return;
+      await api(path, "DELETE");
       await openNetwork();
+      notice(group === "contacts" ? "Friend removed." : group === "sent" ? "Request canceled." : "Request declined.");
     }, "text-button");
-    if (received.length) {
-      list.append(node("h4", "Received requests"));
-      for (const row of received) {
-        list.append(item(person(row), button("Accept", async () => {
-          await api("/account/contacts/" + row.id + "/accept", "POST");
-          await openNetwork();
-          notice("Friend request accepted.");
-        }), remove(row, "Decline")));
+    if (group === "sent") {
+      const target = row.target.includes("@") ? row.target : "@" + row.target;
+      return item(node("strong", target), node("span", "Pending", "status-badge"), remove("Cancel request"));
+    }
+    if (group === "received") {
+      return item(person(row), button("Accept", async () => {
+        await api(path + "/accept", "POST");
+        selected = "contacts";
+        search.value = "";
+        await openNetwork();
+        notice("Friend request accepted.");
+      }, "primary"), remove("Decline"));
+    }
+    const setting = node("label", undefined, "checkbox-label");
+    const check = node("input");
+    check.type = "checkbox";
+    check.checked = row.use_for_matching;
+    check.onchange = () => run(async () => {
+      const checked = check.checked;
+      try {
+        await api(path, "PUT", { use_for_matching: checked });
+        notice(checked ? "This friend can influence your matches." : "This friend will no longer influence your matches.");
+      } catch (error) {
+        check.checked = !checked;
+        throw error;
       }
-    }
-    if (sent.length) {
-      list.append(node("h4", "Sent requests"));
-      for (const row of sent) list.append(item(
-        node("strong", row.target), node("span", "Pending", "status-badge"), remove(row, "Cancel request"),
-      ));
-    }
-    list.append(node("h4", "Contacts"));
-    if (!contacts.length) list.append(node("p", "Accepted requests appear here.", "muted"));
-    for (const row of contacts) {
-      const setting = node("label", undefined, "checkbox-label");
-      const check = node("input");
-      check.type = "checkbox";
-      check.checked = row.use_for_matching;
-      check.onchange = () => run(async () => {
-        try {
-          await api("/account/contacts/" + row.id, "PUT", { use_for_matching: check.checked });
-        } catch (error) {
-          check.checked = !check.checked;
-          throw error;
-        }
-      }, check);
-      setting.append(check, document.createTextNode("Use for matching"));
-      setting.title = "Allow Hivelane Reference to use this contact for matching.";
-      list.append(item(person(row), setting, remove(row, "Remove")));
-    }
+    }, check);
+    setting.append(check, "Use for matching");
+    setting.title = "Allow Hivelane Reference to use this friend when recommending agents.";
+    return item(person(row), setting, remove("Remove"));
+  }
+
+  async function loadContacts(current = () => true) {
+    const groups = await api("/account/contacts");
+    if (!current()) return;
+    const list = $("contacts-list");
+    const render = () => {
+      const rows = groups[selected].filter(row => matchesMember(row, search.value));
+      const empty = search.value.trim() ? "No matches in this list." : panels.find(([key]) => key === selected)[3];
+      for (const [key, id, label] of panels) {
+        $(id).setAttribute("aria-pressed", String(key === selected));
+        $(id).textContent = label + " · " + groups[key].length;
+      }
+      search.hidden = !groups[selected].length;
+      list.replaceChildren(...(rows.length ? rows.map(row => friendRow(row, selected)) : [node("p", empty, "muted")]));
+      if (rows.length && selected === "contacts") list.append(node("p",
+        "Use for matching lets Hivelane Reference consider this friendship when recommending agents to you.", "muted"));
+    };
+    for (const [key, id] of panels) $(id).onclick = () => {
+      selected = key;
+      search.value = "";
+      render();
+    };
+    search.oninput = render;
+    render();
   }
   let photoAction;
   function previewPhoto(name, url) {
@@ -79,26 +134,35 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     notice("Choose Save profile to remove your photo.");
   };
 
+  const bio = $("account-profile-form").elements.bio;
+  bio.oninput = () => { $("member-bio-count").textContent = bio.value.length + " / " + bio.maxLength; };
   async function loadProfile() {
     const profile = await api("/account/profile");
     const fields = $("account-profile-form").elements;
     fields.display_name.value = profile.display_name;
     fields.bio.value = profile.bio;
+    bio.oninput();
+    $("member-username").textContent = "@" + profile.username;
+    $("member-preview-link").href = memberPath(profile.username);
+    $("member-preview-link").hidden = false;
     photoAction = undefined;
     previewPhoto(profile.display_name, profile.photo_url);
-    $("identity").textContent = profile.display_name;
     $("contact-user-id").textContent = "@" + profile.username;
-    $("profile-link-list").replaceChildren(...profile.links.map(link => {
+    renderLinks(profile.links);
+    return profile;
+  }
+
+  function renderLinks(links) {
+    $("profile-link-list").replaceChildren(...links.map(link => {
       const anchor = node("a", link.title);
       anchor.href = link.url;
       anchor.target = "_blank";
       anchor.rel = "noopener noreferrer";
       return item(anchor, button("Remove", async () => {
-        await api("/account/links/" + link.id, "DELETE");
-        await loadProfile();
+        await api("/account/links/" + encodeURIComponent(link.id), "DELETE");
+        renderLinks((await api("/account/profile")).links);
       }, "text-button"));
     }));
-    return profile;
   }
 
   function renderFacebookFriends() {
@@ -151,6 +215,7 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
       notice("Review the name, then choose Save profile.");
     }));
     actions.append(button("Remove imported data", async () => {
+      if (!await confirmRemoval("Remove Facebook import?", "Remove the imported name and friends from Hivelane.", "Remove import")) return;
       await api("/account/facebook", "DELETE");
       await loadFacebook();
       notice("Imported Facebook data removed.");
@@ -187,6 +252,8 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     googleSubmit.disabled = true;
     googleSubmit.textContent = "Import Google profile";
     $("google-sync-status").textContent = "";
+    $("google-last-update").textContent = "";
+    $("google-matches").hidden = true;
     $("remove-google-contacts").hidden = true;
     discoverable.checked = false;
     discoverable.disabled = true;
@@ -212,15 +279,19 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
 
   async function loadGoogle() {
     const version = ++googleVersion;
-    const { enabled, imported, sync_active, has_verified_email, google_discovery_email, discoverable: optedIn } =
+    const { enabled, imported, sync_active, sync_pending, has_verified_email, google_discovery_email, discoverable: optedIn } =
       await api("/account/google");
     if (version !== googleVersion) return;
     clearGoogle();
     googleContacts.checked = !!sync_active;
     googleContacts.disabled = !enabled && !sync_active;
-    $("google-sync-status").textContent = sync_active ? "Sync is on."
-      : !enabled ? "Unavailable on this server."
-      : imported?.contacts_included ? "One-time import saved. Turn on sync and grant access for automatic updates." : "Sync is off.";
+    $("google-sync-status").textContent = sync_pending ? "Updating…" : sync_active ? "Sync on"
+      : !enabled ? "Unavailable on this server" : "Sync off";
+    $("google-last-update").textContent = imported?.needs_contact_reimport
+      ? "Turn on sync and allow access again to refresh your contacts."
+      : imported?.contacts_included && imported.imported_at
+        ? (sync_active ? "Last updated " : "One-time import saved on ") + new Date(imported.imported_at * 1000).toLocaleString()
+        : "";
     $("remove-google-contacts").hidden = sync_active || !imported?.contacts_included;
     googleSubmit.disabled = !enabled;
     googleSubmit.textContent = imported ? "Import Google profile again" : "Import Google profile";
@@ -233,7 +304,8 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     } else {
       discoveryNote.textContent = has_verified_email
         ? "People who find you can see your profile and the email they already have in Google Contacts."
-        : "Import Google Contacts and allow Google to share your Gmail address to turn this on.";
+        : enabled ? "Import Google Contacts and allow Google to share your Gmail address to turn this on."
+        : "Contact discovery needs a verified email address.";
     }
     if (!imported) return;
 
@@ -248,6 +320,7 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
         const fields = $("account-profile-form").elements;
         if (imported.display_name) fields.display_name.value = imported.display_name;
         if (imported.bio) fields.bio.value = imported.bio;
+        bio.oninput();
         if (imported.photo_url) {
           photoAction = "use_google";
           previewPhoto(fields.display_name.value, imported.photo_url);
@@ -257,12 +330,14 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
       }));
     }
     actions.append(button("Remove imported data", async () => {
+      if (!await confirmRemoval("Remove Google import?",
+        "This deletes your imported Google profile and contacts from Hivelane and turns off sync. Your Google sign-in stays linked.", "Remove import")) return;
       await api("/account/google", "DELETE");
       await loadGoogle();
       notice("Imported Google data removed.");
     }, "text-button"));
     profile.append(actions);
-    googleMembers = imported.members;
+    googleMembers = imported.members || [];
     $("google-matches").hidden = !enabled || !imported.contacts_included;
     $("google-matches-status").textContent = imported.needs_contact_reimport
       ? "Import Google Contacts again to find people on Hivelane."
@@ -305,9 +380,14 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     showGoogleMatches();
   };
   async function removeGoogleContacts() {
+    if (!await confirmRemoval("Delete imported contacts?",
+      "Sync will stop and imported contacts will be removed from Hivelane. Your Google address book and existing friendships will stay intact.", "Delete contacts")) {
+      return false;
+    }
     await api("/account/google/contacts", "DELETE");
     await loadGoogle();
     notice("Contacts removed. Automatic sync is off.");
+    return true;
   }
   $("remove-google-contacts").onclick = () => run(removeGoogleContacts, $("remove-google-contacts"));
   googleContacts.onchange = () => run(async () => {
@@ -315,7 +395,8 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     googleContacts.disabled = true;
     try {
       if (!enable) {
-        await removeGoogleContacts();
+        googleContacts.checked = true;
+        if (!await removeGoogleContacts()) googleContacts.disabled = false;
         return;
       }
       const { authorization_url } = await api("/account/google/start", "POST", { include_contacts: true });
@@ -339,11 +420,13 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
   form("profile-link-form", async data => {
     await api("/account/links", "POST", data);
     $("profile-link-form").reset();
-    await loadProfile();
+    renderLinks((await api("/account/profile")).links);
   });
   form("friend-request-form", async data => {
     await api("/account/contacts", "POST", data);
     $("friend-request-form").reset();
+    search.value = "";
+    selected = "sent";
     await openNetwork();
     notice("Request saved. A matching account can accept it.");
   });

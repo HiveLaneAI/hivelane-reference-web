@@ -1,32 +1,9 @@
-export function createPlatformConsole({api, state, $, node, button, form, notice, run, entered, updateMatchingConsent}) {
-  let services = [];
-  const serviceForm = $("service-form");
-  const toggle = $("toggle-listing");
+import { createAgentViews } from "./workspace/agent-views.js";
 
-  function selectedService() {
-    return services.find(service => service.id === serviceForm.elements.id.value);
-  }
-  function updatePublication() {
-    const service = selectedService();
-    const listed = !!service?.active;
-    toggle.disabled = !listed && (!service || !state.workerVerified);
-    toggle.textContent = listed ? "Pause listing" : "Publish service";
-    $("new-service").hidden = !service;
-    const badge = $("publication-status");
-    badge.textContent = listed ? "Listed" : service ? "Unlisted" : "Draft";
-    badge.dataset.status = listed ? "good" : "";
-    $("service-publication-note").textContent = listed
-      ? "This service appears in matching results."
-      : state.workerVerified ? (service ? "Your Agent passed its delivery test. Publish when the service is ready." : "Save the service before publishing.")
-        : "Pass the linked reply test in Incoming requests to publish.";
-  }
-  function editService(service) {
-    const fields = serviceForm.elements;
-    for (const key of ["id", "name", "description"]) fields[key].value = service[key];
-    fields.tags.value = service.tags.join(", ");
-    fields.response_minutes.value = service.response_seconds ? service.response_seconds / 60 : "";
-    updatePublication();
-  }
+export function createPlatformConsole({api, state, $, node, button, form, notice, run, entered, updateMatchingConsent}) {
+  const { renderAgents, updatePublication } = createAgentViews({
+    api, state, $, node, button, form, notice, run, entered, load,
+  });
   function options(id, rows, label, value = r => r.id) {
     const select = $(id), old = select.value;
     select.replaceChildren(...rows.map(row => { const option = node("option", label(row)); option.value = value(row); return option; }));
@@ -50,24 +27,7 @@ export function createPlatformConsole({api, state, $, node, button, form, notice
     if (previousEngine !== engineChoice.value) updateMatchingConsent();
     state.ownedAgents = owned.agents;
     state.serviceOfferings = serviceData.services;
-    $("owned-agents").replaceChildren();
-    for (const agent of owned.agents) {
-      const item = node("div"); item.append(node("strong", `${agent.name} · ${agent.operator_kind}`));
-      item.append(agent.id === state.me.agent_id ? node("p","Active identity") : button("Use this agent", async () => {
-        await api("/v1/identity/active-agent", "POST", {agent_id:agent.id}); state.authEpoch+=1;
-        $("token-value").value=""; $("token-result").hidden=true; await entered();
-      })); $("owned-agents").append(item);
-    }
-    $("service-form").hidden = !state.me.agent_id;
-    services=serviceData.services.filter(s => s.agent_id===state.me.agent_id);
-    $("owned-services").replaceChildren();
-    for (const service of services) {
-      const item=node("div"); item.append(node("p",`${service.name} · ${service.active ? "Listed" : "Unlisted"}`),button(service.active ? "Edit service" : "Open unlisted service",()=>{
-        editService(service);
-        serviceForm.elements.name.focus();
-      })); $("owned-services").append(item);
-    }
-    updatePublication();
+    renderAgents();
     options("import-source",sourceData.connections.filter(s=>s.active),s=>`${s.provider} / ${s.namespace} · cursor ${s.cursor || "none"}`);
     options("grant-source",sourceData.connections.filter(s=>s.active),s=>`${s.provider} / ${s.namespace}`);
     options("grant-engine",engines,e=>e.name);
@@ -99,46 +59,6 @@ export function createPlatformConsole({api, state, $, node, button, form, notice
       } $("provider-list").append(item);
     }
   }
-  form("new-agent-form", async data => {
-    const agent = await api("/v1/identity/agents", "POST", data);
-    $("new-agent-form").reset();
-    if (!state.me.agent_id) {
-      await api("/v1/identity/active-agent", "POST", {agent_id: agent.id});
-      state.authEpoch += 1;
-      await entered();
-      return;
-    }
-    await load();
-  });
-  form("service-form", async data => {
-    const existing = selectedService();
-    const payload = {
-      name: data.name,
-      description: data.description,
-      tags: data.tags.split(",").map(tag => tag.trim()).filter(Boolean),
-      response_seconds: data.response_minutes ? Math.round(Number(data.response_minutes) * 60) : null,
-      active: !!existing?.active,
-    };
-    const saved = await api("/v1/services" + (existing ? "/" + existing.id : ""), existing ? "PUT" : "POST", payload);
-    await load();
-    editService(saved);
-    notice("Service saved.");
-  });
-  toggle.onclick = () => run(async () => {
-    const service = selectedService();
-    if (!service) return;
-    const {name, description, tags, response_seconds, active} = service;
-    const saved = await api("/v1/services/" + service.id, "PUT", {name, description, tags, response_seconds, active: !active});
-    await load();
-    editService(saved);
-    notice(active ? "Listing paused." : "Service published.");
-  });
-  $("new-service").onclick = () => {
-    serviceForm.reset();
-    serviceForm.elements.id.value = "";
-    updatePublication();
-    serviceForm.elements.name.focus();
-  };
   form("source-form",async data=>{await api("/v1/sources","POST",{...data,agent_id:state.me.agent_id});$("source-form").reset();await load();});
   form("import-form",async data=>{await api(`/v1/sources/${data.connection_id}/sync`,"POST",JSON.parse(data.batch));$("import-form").elements.batch.value="";await load();notice("Manual source batch imported; authenticity has not been independently verified.");});
   form("grant-form",async data=>{await api("/v1/grants","POST",{...data,fields:data.fields.split(",")});await load();});
