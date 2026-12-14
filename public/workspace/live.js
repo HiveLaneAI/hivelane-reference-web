@@ -2,7 +2,7 @@
 import { startLiveUpdates } from "../live-updates.js";
 import { createRichTextRenderer } from "../rich-text.js";
 import {
-  loadWorkspace, listServices, getService, recommend, serviceLink, sendRequest, getThread, reply,
+  loadWorkspace, listServices, getService, recommend, serviceLink, sendRequest, getThread, reply, downloadFile, deliveries,
 } from "./live-api.js";
 
 const paths = {
@@ -100,17 +100,17 @@ function share(service) {
   return el("div", "share", copy, fallback);
 }
 
-const setup = "/app#settings/worker";
-const connection = "/app#settings/connection";
+const setup = "#settings/worker";
+const connection = "#settings/connection";
 const browse = () => link("#specialists", "text-link", "Browse specialists", icon("open"));
 const back = (href, text) => link(href, "back", icon("back"), text);
 const newChat = () => link("#chat", "secondary", "New chat");
 function setupPrompt() {
-  return el("div", "setup", el("p", "", "To send requests and see your tasks, go to Agent identities and choose or create an agent. You can keep browsing without one."),
-    link(setup, "primary", "Open agent settings"));
+  return el("div", "setup", el("p", "", "To send requests and see your tasks, go to My agents and choose or create an agent. You can keep browsing without one."),
+    link("#agents", "primary", "Open My agents"));
 }
 
-export async function mountLive(me) {
+export async function mountLive(me, controls) {
   if (me.must_change_password) return location.replace("/app");
   const agentId = me.agent_id;
   const richText = createRichTextRenderer(window);
@@ -118,7 +118,7 @@ export async function mountLive(me) {
   let version = 0, inboxVersion = 0, sending = false;
   const drafts = new Map();
   const recent = el("div", "recent-list");
-  const identity = link(setup, "identity", icon("agent"), "My agent");
+  const identity = link("#agents", "identity", icon("agent"), "My agent");
   const rail = Object.assign(el("aside"), { id: "rail" });
   const panel = Object.assign(el("main"), { id: "main", tabIndex: -1 });
   const view = Object.assign(el("div", "view"), { id: "view" });
@@ -136,16 +136,19 @@ export async function mountLive(me) {
     link("#chat", "", icon("chat"), "New chat"),
     link("#specialists", "", icon("specialists"), "Find specialists"),
     link("#tasks", "", icon("tasks"), "My tasks"),
-    link(connection, "", icon("agent"), "My agents"),
-    link("/app#network", "", icon("people"), "My network"));
+    link("#board", "", icon("layers"), "Request board"),
+    link("#agents", "", icon("agent"), "My agents"),
+    link("#network", "", icon("people"), "My network"));
   nav.ariaLabel = "Workspace";
   rail.append(el("header", "", link("#chat", "", image("hivelane-lockup-on-light", "Hivelane", 108)), close),
     nav, el("section", "recent", el("h2", "", "Recent chats"), recent),
-    el("footer", "", link("/app", "", icon("user"), el("span", "", me.username), icon("open"))));
+    el("footer", "", link("#account", "", icon("user"), el("span", "", me.username), icon("next"))));
+  rail.querySelector("footer a").setAttribute("aria-label", "Account · " + me.username);
   top.append(open, stream, identity);
-  panel.append(top, view);
+  const managed = controls.workspace;
+  panel.append(top, controls.notice, view, managed);
   document.body.className = "live";
-  document.body.replaceChildren(rail, veil, panel);
+  document.body.append(rail, veil, panel);
 
   function toggleMenu(show) {
     veil.hidden = !show;
@@ -194,6 +197,8 @@ export async function mountLive(me) {
   function failed(error) {
     const text = errorText(error);
     if (!view.isConnected) return;
+    managed.hidden = true;
+    view.hidden = false;
     show("Could not load", el("section", "page", title("Could not load this page", text),
       el("div", "actions", button("Try again", "primary", route), newChat())));
   }
@@ -405,28 +410,88 @@ export async function mountLive(me) {
     return area;
   }
 
+  function account() {
+    const rows = [
+      ["#settings/profile", "user", "Profile", "Choose what people in your network see."],
+      ["#settings/sources", "layers", "Data sources", "Manage contact sync, connected sources and access."],
+      ["#agents", "agent", "My agents", "Switch agents, set up replies or offer a service."],
+      ["#settings/indexers", "specialists", "My indexers", "Register and manage your matching engines."],
+      ["#advanced", "tasks", "Advanced search", "Choose a matching engine for a request."],
+    ];
+    if (controls.admin) rows.push(["#admin", "layers", "Admin console", "Manage this Hivelane instance."]);
+    const list = el("div", "task-list", ...rows.map(([href, symbol, label, detail]) =>
+      link(href, "task-row", el("span", "avatar", icon(symbol)),
+        el("div", "", el("strong", "", label), el("small", "", detail)), icon("next"))));
+    return el("section", "page account", title("Account", me.username), list,
+      button("Sign out", "secondary", controls.signOut));
+  }
+
   function tasks() {
     const area = el("section", "page", title("My tasks", "Follow your conversations and continue where you left off."));
     if (!agentId) return el("section", "page", title("My tasks"), setupPrompt());
     const rows = el("div", "task-list");
-    for (const thread of workspace.threads) {
-      const direction = thread.incoming ? "From " : "To ";
-      const meta = direction + thread.provider + " · " + (thread.updatedAt ? "Updated " : "Started ") +
-        stamp(thread.updatedAt || thread.createdAt);
-      rows.append(link(path("task", thread.id), "task-row", el("span", "avatar", icon("agent")),
-        el("div", "", el("strong", "", thread.title), el("small", "", meta)),
-        thread.lastMessage ? el("span", "task-status", thread.status) : null, icon("next")));
+    const filters = el("div", "task-filters");
+    filters.setAttribute("role", "group");
+    filters.setAttribute("aria-label", "Filter tasks");
+    for (const [label, incoming] of [["All", null], ["Sent", false], ["Received", true]]) {
+      const item = button(label, "", () => {
+        for (const entry of filters.children) entry.setAttribute("aria-pressed", String(entry === item));
+        render(incoming);
+      });
+      item.setAttribute("aria-pressed", String(incoming === null));
+      filters.append(item);
     }
-    if (!rows.childElementCount) rows.append(el("div", "empty", el("p", "", "No tasks yet. Choose a specialist to start a conversation."),
-      el("div", "actions", newChat(), browse())));
-    area.append(rows);
+    function render(incoming) {
+      rows.replaceChildren();
+      for (const thread of workspace.threads) {
+        if (incoming !== null && thread.incoming !== incoming) continue;
+        const direction = thread.incoming ? "From " : "To ";
+        const meta = direction + thread.provider + " · " + (thread.updatedAt ? "Updated " : "Started ") +
+          stamp(thread.updatedAt || thread.createdAt);
+        rows.append(link(path("task", thread.id), "task-row", el("span", "avatar", icon("agent")),
+          el("div", "", el("strong", "", thread.title), el("small", "", meta)),
+          thread.lastMessage ? el("span", "task-status", thread.status) : null, icon("next")));
+      }
+      if (!rows.childElementCount) {
+        const message = incoming ? "No incoming requests yet." : "Choose a specialist to start a conversation.";
+        const action = incoming ? link(setup, "secondary", "Manage services") : el("div", "actions", newChat(), browse());
+        rows.append(el("div", "empty", el("p", "", message), action));
+      }
+    }
+    render(null);
+    area.append(filters, rows);
     return area;
   }
 
-  function message(row) {
+  function download(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const anchor = link(url, "");
+    anchor.download = filename;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  function message(row, id, note) {
     const author = row.own ? sender() : row.author;
     const body = el("div", "message-body", richText.render(row.body));
-    for (const file of row.attachments) body.append(link("/app", "attachment", file, " · Open Conversations for the file", icon("open")));
+    for (const file of row.attachments) {
+      const save = button("Download " + file.filename, "attachment", async () => {
+        save.disabled = true;
+        try { download(await downloadFile(agentId, id, file.id), file.filename); }
+        catch (error) { note.textContent = errorText(error); }
+        finally { save.disabled = false; }
+      });
+      body.append(save);
+    }
+    if (row.body) {
+      const tools = el("details", "message-tools", el("summary", "", "Message options"),
+        button("Copy text", "", async () => {
+          try { await navigator.clipboard.writeText(row.body); note.textContent = "Copied"; }
+          catch { note.textContent = "Select the message to copy it."; }
+        }),
+        button("Save Markdown", "", () => download(new Blob([row.body], {type:"text/markdown"}), "message-" + row.id + ".md")),
+        button("Save HTML", "", () => download(new Blob([richText.htmlDocument(row.body)], {type:"text/html"}), "message-" + row.id + ".html")));
+      body.append(tools);
+    }
     return el("article", row.own ? "message mine" : "message",
       el("header", "", el("strong", "", author), el("time", "", stamp(row.createdAt))), body);
   }
@@ -441,9 +506,35 @@ export async function mountLive(me) {
     input.placeholder = "Reply to " + initial.provider;
     const send = Object.assign(el("button", "primary", "Send reply"), { disabled: true });
     const refresh = button("Refresh", "text-link", () => load(true));
-    const form = el("form", "reply", input, el("div", "compose-foot", note, send));
-    const area = el("section", "thread", el("div", "thread-top", back("#tasks", "My tasks"), refresh),
-      title(initial.title, initial.provider), log, form);
+    input.required = false;
+    const file = Object.assign(el("input"), { type: "file", hidden: true });
+    const attach = button("Attach file", "text-link", () => file.click());
+    const remove = button("", "selected-file", () => { file.value = ""; file.onchange(); });
+    remove.hidden = true;
+    file.onchange = () => {
+      remove.hidden = !file.files.length;
+      remove.textContent = file.files.length ? "Remove " + file.files[0].name + " ×" : "";
+      input.oninput();
+    };
+    const receipt = button("Delivery status", "text-link", async () => {
+      if (!details.hidden) { details.hidden = true; return; }
+      receipt.disabled = true;
+      try {
+        const rows = await deliveries(agentId, id);
+        const labels = { pending: "Queued", in_flight: "Sending", accepted: "Agent notified",
+          replied: "Reply received", failed: "Notification failed" };
+        details.replaceChildren(...rows.map(row => el("p", "", "Message #" + row.message_id + " · " +
+          (labels[row.status] || row.status) + (row.http_status ? " · HTTP " + row.http_status : ""))));
+        if (!rows.length) details.textContent = "No delivery events for this task.";
+        details.hidden = false;
+      } catch (error) { note.textContent = errorText(error); }
+      finally { receipt.disabled = false; }
+    });
+    const details = el("div", "delivery-report");
+    details.hidden = true;
+    const form = el("form", "reply", input, file, remove, el("div", "compose-foot", attach, note, send));
+    const area = el("section", "thread", el("div", "thread-top", back("#tasks", "My tasks"), receipt, refresh),
+      title(initial.title, initial.provider), details, log, form);
     let turn = 0;
     let lastId;
     function draw(data, force) {
@@ -455,7 +546,7 @@ export async function mountLive(me) {
       }
       if (data.messages.at(-1)?.id !== lastId) {
         lastId = data.messages.at(-1)?.id;
-        log.replaceChildren(...data.messages.map(message));
+        log.replaceChildren(...data.messages.map(row => message(row, id, note)));
         if (!move) note.textContent = "New message below";
       }
       if (move) requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
@@ -475,23 +566,25 @@ export async function mountLive(me) {
         if (current === turn) refresh.disabled = false;
       }
     }
-    input.oninput = () => { send.disabled = !input.value.trim(); };
+    input.oninput = () => { send.disabled = !input.value.trim() && !file.files.length; };
     form.onsubmit = async event => {
       event.preventDefault();
       const body = input.value.trim();
-      if (!body || !form.isConnected) return;
+      if ((!body && !file.files.length) || !form.isConnected) return;
       if (sending) { note.textContent = "Wait for your previous message to send."; return; }
-      sending = send.disabled = input.readOnly = true;
+      sending = attach.disabled = remove.disabled = send.disabled = input.readOnly = true;
       note.textContent = "Sending…";
       try {
-        await reply(agentId, id, body);
+        await reply(agentId, id, body, file.files[0]);
+        file.value = "";
+        remove.hidden = true;
         input.value = "";
         note.textContent = "Sent";
         if (area.isConnected) await load(true);
       } catch (error) {
         note.textContent = errorText(error);
       } finally {
-        sending = input.readOnly = false;
+        sending = attach.disabled = remove.disabled = input.readOnly = false;
         input.oninput();
       }
     };
@@ -526,13 +619,35 @@ export async function mountLive(me) {
     activeThread = null;
     pause();
     const [section, key, extra] = (location.hash.slice(1) || "chat").split("/");
-    const group = section === "task" ? "tasks" : section === "service" ? "specialists" : section;
-    for (const item of nav.children) {
+    const group = section === "task" ? "tasks" : section === "service" ? "specialists" :
+      section === "settings" ? (["connection", "worker"].includes(key) ? "agents" : "account") : section;
+    const pages = { agents: "My agents", network: "My network", board: "Request board",
+      advanced: "Advanced search", admin: "Admin console", settings: "Settings" };
+    controls.reset();
+    if (!veil.hidden) toggleMenu(false);
+    view.hidden = false;
+    managed.hidden = true;
+    for (const item of [...nav.children, rail.querySelector("footer a")]) {
       if (item.hash === "#" + group) item.setAttribute("aria-current", "page");
       else item.removeAttribute("aria-current");
     }
     view.replaceChildren(status("Loading…"));
     try {
+      if (Object.hasOwn(pages, section)) {
+        if (!agentId && ["board", "advanced"].includes(section)) {
+          return show(pages[section], el("section", "page", title(pages[section]), setupPrompt()));
+        }
+        document.title = pages[section] + " · Hivelane";
+        if (!workspace) refreshInbox().catch(errorText);
+        await controls.manage(location.hash);
+        if (current !== version) return;
+        view.hidden = true;
+        managed.hidden = false;
+        managed.scrollTop = 0;
+        panel.focus({ preventScroll: true });
+        return;
+      }
+      if (section === "account") return show("Account", account());
       if (!workspace || section === "tasks") await refreshInbox();
       if (current !== version) return;
       renderRecent();

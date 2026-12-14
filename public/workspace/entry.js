@@ -1,5 +1,5 @@
 // Decide which workspace to start before attaching any handlers or reading demo data.
-import { workspaceReturn } from "../workspace-route.js";
+import { isWorkspaceRoute, workspaceReturn } from "../workspace-route.js";
 
 function loadFile(path) {
   return new Promise((resolve, reject) => {
@@ -48,10 +48,8 @@ async function openWorkspace() {
   }
   const session = await get("auth/session");
   if (session.authenticated) {
-    const me = await get("me");
-    if (me.must_change_password) return location.replace("/app");
-    const [{ mountLive }] = await Promise.all([import("./live.js"), loadFile("workspace/live.css")]);
-    return mountLive(me);
+    const route = isWorkspaceRoute(location.hash) ? location.hash : "#chat";
+    return location.replace("/app" + route);
   }
   if (target) return location.replace("/sign-in" + destination);
   return showExamples();

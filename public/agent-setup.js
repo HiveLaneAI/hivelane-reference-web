@@ -2,22 +2,31 @@ export function replySetupAgent(hash) {
   return /^#settings\/connection\/([a-zA-Z0-9_.~-]{1,128})$/.exec(hash)?.[1] || null;
 }
 
+export function workerRoute(hash) {
+  if (hash === "#agents") return { page: "agents" };
+  if (hash === "#settings/worker") return { page: "services" };
+  if (hash === "#settings/worker/new") return { page: "editor" };
+  if (hash === "#settings/worker/routine") return { page: "routine" };
+  const match = /^#settings\/worker\/([A-Za-z0-9_-]{1,128}(?:(?::|%3[Aa])[A-Za-z0-9_-]{1,128})?)$/.exec(hash);
+  return match ? { page: "editor", id: decodeURIComponent(match[1]) } : null;
+}
+
 export function setupSection(hash) {
   if (hash === "#settings/connection" || replySetupAgent(hash)) return "connection";
   if (hash === "#settings/sources") return "sources";
-  if (hash === "#settings/worker") return "worker";
+  if (workerRoute(hash)) return "worker";
   return null;
 }
 
 export function connectionGuidance(enabled, agentId, agentName, connections, worker) {
   if (!enabled) return "Remote MCP is unavailable on this server.";
-  if (!agentId) return "Add an Agent identity under Become a worker to authorize a connector.";
+  if (!agentId) return "Choose or create an agent in My agents before connecting.";
   const grants = connections.filter(grant => grant.agent_id === agentId);
   const scopes = ["hivelane:messages", worker ? "hivelane:services" : "hivelane:discover"];
   const authorized = grants.filter(grant => scopes.every(scope => grant.scopes.includes(scope)));
   if (authorized.some(grant => grant.identity_verified_at)) {
     return worker ? `${agentName} is connected. Tell your Agent what service you want to offer.`
-      : `MCP identity confirmed for ${agentName}. See reply verification below.`;
+      : `MCP identity confirmed for ${agentName}. Check that replies reach your agent below.`;
   }
   if (authorized.length) return `Access approved for ${agentName}. Waiting for your Agent to call identity.`;
   if (grants.length) return worker

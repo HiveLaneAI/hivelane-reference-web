@@ -12,7 +12,12 @@ export function findBrief(hash) {
   return briefs.get(hash);
 }
 
+const pages = new Set(["#chat", "#specialists", "#tasks", "#board", "#account", "#advanced",
+  "#admin", "#settings/indexers", "#settings/profile"]);
+
 export function isWorkspaceRoute(hash) {
+  if (typeof hash !== "string" || !hash.startsWith("#")) return false;
+  if (pages.has(hash) || workspaceReturn("#workspace/" + hash.slice(1))) return true;
   return Boolean(workspaceReturn(hash)) || briefs.has(hash) || isNetworkRoute(hash) || Boolean(setupSection(hash));
 }
 

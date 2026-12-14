@@ -1,4 +1,4 @@
-import { memberLink, memberPhoto } from "./member-profile.js";
+import { matchesMember, memberLink, memberPhoto } from "./member-profile.js";
 
 const routes = ["#network", "#network/friends", "#network/friends-of-friends", "#network/workers"];
 
@@ -13,11 +13,19 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
   let version = 0;
   let offerings = [];
   let providers = {};
+  let candidates = [];
+  let mutual = [];
+  let shown = 25;
+  let previousPage = "#network";
 
   function addFriend(person) {
     return button("Add friend", async () => {
       await api("/account/contacts", "POST", { target: "@" + person.username });
-      await load();
+      if (memberRoute.test(location.hash)) {
+        location.hash = "#network/friends";
+      } else {
+        await load();
+      }
       notice("Friend request sent. View it in My friends & requests.");
     });
   }
@@ -49,37 +57,69 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
     return row;
   }
 
+  function showSuggestions() {
+    const matches = candidates.filter(person => matchesMember(person, $("network-search").value));
+    $("network-google-matches").replaceChildren(...matches.slice(0, shown).map(previewRow));
+    $("suggested-friends-table").hidden = !matches.length;
+    $("network-filter-empty").hidden = !candidates.length || !!matches.length;
+    $("network-more").hidden = matches.length <= shown;
+  }
+  $("network-search").oninput = () => {
+    shown = 25;
+    showSuggestions();
+  };
+  $("network-more").onclick = () => {
+    shown += 25;
+    showSuggestions();
+  };
+
+  function showMutual() {
+    const people = mutual.filter(person => matchesMember(person, $("mutual-search").value))
+      .map(person => suggest(person, "Through " + person.via.join(", ")));
+    const empty = mutual.length ? "No one matches your search."
+      : "When a friend and one of their friends allow discovery, you’ll see them here.";
+    $("network-suggestions").replaceChildren(...(people.length ? people : [node("p", empty, "muted")]));
+  }
+  $("mutual-search").oninput = showMutual;
+
   function renderWorkers() {
     const list = $("network-workers");
     const only = $("network-only-workers").checked;
-    const cards = workers(offerings, providers, only);
+    const search = $("network-worker-search").value.trim().toLowerCase();
+    const filtered = offerings.filter(service => !search ||
+      [service.name, service.description, service.agent_name, providers[service.agent_id], ...(service.tags || [])]
+        .some(value => value?.toLowerCase().includes(search)));
+    const cards = workers(filtered, providers, only);
     list.replaceChildren(...cards);
-    if (!cards.length) list.append(node("p", only
+    if (!cards.length) list.append(node("p", search ? "No services match this search." : only
       ? "No one in your visible network has a listed Worker yet. Turn off the filter to browse all Workers."
       : "No Workers have published a service yet.", "muted"));
   }
 
   function renderGoogle(google) {
     const imported = google.imported;
-    const matches = imported?.members || [];
+    candidates = imported?.members || [];
+    $("network-search").hidden = !candidates.length;
     $("network-google").hidden = !google.enabled;
     $("network-import").textContent = google.sync_active ? "Manage contact sync" : "Connect Google Contacts";
     $("network-google-visible").checked = google.discoverable;
     $("network-google-visible").disabled = !google.has_verified_email;
+    $("network-discovery-note").textContent = google.has_verified_email
+      ? "People who find you see your profile and the email they already have."
+      : "Verify an email address before turning on discovery.";
 
     let status = "Connect Google Contacts to find people you know. Your contacts refresh when you use the website or a connected agent, at most once every 24 hours.";
     if (!google.enabled) status = "Google Contacts is unavailable on this server.";
     else if (imported?.needs_contact_reimport) status = "Sync Google Contacts to check for matches.";
     else if (imported?.contacts_included) {
-      status = matches.length
+      status = candidates.length
         ? "People from your Google Contacts who allow others to find them."
         : "No new suggestions. Matches appear when a saved contact joins Hivelane and allows discovery.";
       if (imported.has_more_contacts) status += " Only part of your address book was checked.";
     }
     if (imported?.contacts_included && !google.sync_active) status += " Connect Google Contacts to enable automatic updates.";
     $("network-google-status").textContent = google.sync_pending ? "Updating your suggested friends…" : status;
-    $("network-google-matches").replaceChildren(...matches.map(previewRow));
-    $("suggested-friends-table").hidden = !matches.length;
+    showSuggestions();
   }
 
   async function loadMember(username, current) {
@@ -93,10 +133,18 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
       return;
     }
     if (current !== version) return;
+    const back = node("a", "Back to my network", "net-link");
+    back.href = previousPage;
     const heading = node("header", undefined, "member-heading");
     const identity = node("div");
     identity.append(node("h2", person.display_name), node("p", "@" + person.username, "muted"));
     heading.append(memberPhoto(node, person.display_name, person.photo_url), identity);
+    const self = $("member-username").textContent === "@" + username;
+    const suggestions = previousPage === "#network/friends-of-friends" ? mutual :
+      previousPage === "#network" ? candidates : [];
+    const manage = node("a", self ? "Edit profile" : "Manage friends", "secondary");
+    manage.href = self ? "#settings/profile" : "#network/friends";
+    heading.append(suggestions.some(item => item.username === username) ? addFriend(person) : manage);
     const details = node("dl", undefined, "member-contact-details");
     const { source, email } = contactDetails(person);
     details.append(node("dt", "Network source"), node("dd", source), node("dt", "Email"), node("dd", email));
@@ -107,13 +155,14 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
     const grid = node("div", undefined, "grid");
     grid.replaceChildren(...workers(person.services, {}, false, true));
     directory.append(grid.childElementCount ? grid : node("p", "No published Workers yet.", "muted"));
-    panel.replaceChildren(heading, details, about, directory);
+    panel.replaceChildren(back, heading, about, ...(person.sources?.length ? [details] : []), directory);
   }
 
   async function load() {
     const hash = isNetworkRoute(location.hash) ? location.hash : "#network";
     const username = memberRoute.exec(hash)?.[1];
     const current = ++version;
+    if (!username) previousPage = hash;
     for (const panel of container.querySelectorAll("[data-network-page]")) {
       panel.hidden = panel.dataset.networkPage !== (username ? "member" : hash);
     }
@@ -124,7 +173,7 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
     container.setAttribute("aria-busy", "true");
     try {
       if (username) await loadMember(username, current);
-      else if (hash === "#network/friends") await loadContacts();
+      else if (hash === "#network/friends") await loadContacts(() => current === version);
       else if (hash === "#network") {
         const google = await api("/account/google?include_connected=false&preview=true");
         if (current === version) {
@@ -137,10 +186,10 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
         const network = await api("/account/network");
         if (current !== version) return;
         $("network-visibility").checked = network.visible;
-        const people = network.suggestions.map(person => suggest(person, "Mutual friends · " + person.via.join(", ")));
-        $("network-suggestions").replaceChildren(...(people.length ? people : [
-          node("p", "When a friend and one of their friends allow discovery, you’ll see them here along with your mutual connection.", "muted"),
-        ]));
+        $("network-visibility").disabled = false;
+        mutual = network.suggestions;
+        $("mutual-search").hidden = !mutual.length;
+        showMutual();
       } else {
         const [network, catalog] = await Promise.all([api("/account/network"), api("/v1/services")]);
         if (current !== version) return;
@@ -153,8 +202,13 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
     }
   }
 
+  $("contacts-refresh").onclick = () => run(async () => {
+    notice();
+    await load();
+  }, $("contacts-refresh"));
   $("network-import").onclick = () => { location.hash = "#settings/sources"; };
   $("network-only-workers").onchange = renderWorkers;
+  $("network-worker-search").oninput = renderWorkers;
 
   for (const [id, path, key] of [
     ["network-visibility", "/account/network/visibility", "visible"],
@@ -179,8 +233,21 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
       providers = {};
       $("network-google").hidden = true;
       $("suggested-friends-table").hidden = true;
-      $("network-only-workers").checked = false;
-      for (const id of ["network-google-status", "network-google-matches", "network-suggestions", "network-workers", "network-member"]) $(id).replaceChildren();
+      candidates = [];
+      mutual = [];
+      shown = 25;
+      previousPage = "#network";
+      $("network-only-workers").checked = true;
+      for (const id of ["network-search", "mutual-search", "network-worker-search", "contact-search"]) $(id).value = "";
+      for (const id of ["network-google-visible", "network-visibility"]) {
+        $(id).disabled = true;
+        $(id).checked = false;
+      }
+      $("contact-search").oninput = null;
+      for (const id of ["friends-all", "friends-received", "friends-sent"]) $(id).onclick = null;
+      $("network-more").hidden = true;
+      $("network-filter-empty").hidden = true;
+      for (const id of ["network-google-status", "network-google-matches", "contact-user-id", "member-username", "member-photo-preview", "network-suggestions", "network-workers", "network-member"]) $(id).replaceChildren();
     },
   };
 }

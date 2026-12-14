@@ -6,11 +6,10 @@ import { createAdmin } from "./admin.js";
 import { createBrowserAccess } from "./browser-access.js";
 import { createCommunity } from "./community.js";
 import { createDeliverySettings } from "./delivery-settings.js";
-import { startLiveUpdates } from "./live-updates.js";
+import { mountLive } from "./workspace/live.js";
 import { createNetwork, isNetworkRoute } from "./network.js";
-import { createRichTextRenderer } from "./rich-text.js";
 const $ = (id) => document.getElementById(id);
-const richText = createRichTextRenderer(window);
+let mounted = false;
 const state = {
   authEpoch: 0,
   me: null,
@@ -18,61 +17,31 @@ const state = {
   ownedAgents: [],
   recommendation: null,
   contact: null,
-  conversation: null,
   edit: null,
   tab: "agents",
   settings: "connection",
   workerVerified: false,
   serviceOfferings: [],
   matchingSession: null,
-  messageCursor: 0,
-  messageIds: new Set(),
-  conversationVersion: 0,
-  unreadMessages: 0,
 };
-let stopLive = null, messageJob = null;
 let settingsVersion = 0;
-function stopUpdates() { if (stopLive) stopLive(); stopLive = null; }
-function updateLive() {
-  if (!state.me?.agent_id || state.tab !== "conversations" || document.hidden) { stopUpdates(); return; }
-  if (stopLive) return;
-  const epoch = state.authEpoch;
-  stopLive = startLiveUpdates({
-    onStatus: text => { if (epoch === state.authEpoch) $("live-status").textContent = text; },
-    onExpired: () => {
-      if (epoch !== state.authEpoch) return;
-      state.authEpoch += 1; showLogin(); notice("Your session ended. Please sign in again.");
-    },
-    onEvent: async (type, data) => {
-      if (epoch !== state.authEpoch) return;
-      if (type === "ready" && data.agent_id !== state.me.agent_id) {
-        state.authEpoch += 1; stopUpdates(); await entered(); return;
-      }
-      if (type === "heartbeat") { await loadDeliveries(); return; }
-      await loadConversations();
-      await loadMessages();
-    },
-  });
-}
+window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 document.addEventListener("visibilitychange", () => {
-  updateLive();
-  if (!document.hidden && state.me && !state.me.must_change_password) {
-    api("/auth/session").then(session => {
-      if (session.authenticated && state.tab === "network" && location.hash === "#network") {
-        return network.load();
-      }
-    }).catch(() => {});
-  }
+  if (!document.hidden && mounted && state.tab === "network") run(() => network.load());
 });
-window.addEventListener("online", () => { stopUpdates(); updateLive(); });
-window.addEventListener("pagehide", stopUpdates);
-window.addEventListener("pageshow", updateLive);
 function notice(text = "", error = false) {
   $("notice").textContent = text;
   $("notice").classList.toggle("error", error);
 }
 async function api(path, method = "GET", body, responseType = "json") {
   const requestEpoch = state.authEpoch;
+  if (mounted && method !== "GET" && path !== "/auth/session") {
+    const current = await api("/me");
+    if (current.account_id !== state.me.account_id || current.agent_id !== state.me.agent_id || current.must_change_password) {
+      location.reload();
+      throw new Error("Your account or active agent changed. Please try again.");
+    }
+  }
   const headers = { "X-Hivelane-Client": "browser" };
   const multipart = body instanceof FormData;
   if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
@@ -143,197 +112,61 @@ function name(id) {
     || state.agents.find((a) => a.id === id)?.name || "Agent";
 }
 function showLogin() {
-  stopUpdates();
-  delivery.clear();
-  settingsVersion += 1;
+  if (mounted) {
+    location.replace("/sign-in" + profileDestination());
+    return;
+  }
   $("session-loading").hidden = true;
   state.me = null;
-  state.matchingSession = null;
-  $("clarify-form").hidden = true;
-  for (const id of ["owned-agents","owned-services","source-list","connector-sync-list","grant-list","provider-list"]) $(id).replaceChildren();
-  $("provider-diagnostics").textContent = "";
-  for (const id of ["version-form","import-form"]) $(id).reset();
-  state.agents = [];
-  state.ownedAgents = [];
-  state.serviceOfferings = [];
-  state.workerVerified = false;
-  state.conversation = null;
-  state.conversationVersion += 1;
-  state.messageCursor = 0;
-  state.messageIds.clear();
-  state.unreadMessages = 0;
-  $("new-messages").hidden = true;
-  state.recommendation = null;
-  state.contact = null;
-  state.edit = null;
-  state.tab = "agents";
-  $("identity").textContent = "";
-  $("account-menu").open = false;
-  $("account-menu").hidden = true;
-  $("app-nav").hidden = true;
-  $("admin-menu").hidden = true;
-  admin.clear();
-  $("workspace").hidden = true;
+  $("logout").hidden = true;
   $("password-panel").hidden = true;
   $("login-panel").hidden = false;
-  $("welcome-panel").hidden = true;
   access.reset();
-  community.clearFacebook();
-  community.clearGoogle();
-  network.clear();
-  for (const id of ["worker-delivery", "reply-settings", "contacts-list", "profile-link-list", "featured-services"]) $(id).replaceChildren();
-  $("browse-services").hidden = false;
-  delete $("engine-choice").dataset.loaded;
   if (location.pathname === "/app") {
     history.replaceState(null, "", "/sign-in" + profileDestination());
   }
-  $("token-value").value = "";
-  $("token-owner").textContent = "";
-  $("mcp-url").value = "";
-  $("mcp-prompt").value = "";
-  $("mcp-connections").replaceChildren();
-  $("login-submit").disabled = !["http:", "https:"].includes(
-    window.location.protocol,
-  );
-  $("token-result").hidden = true;
-  $("hide-token").hidden = true;
-  $("contact-dialog").close();
-  $("service-detail").close();
-  for (const id of [
-    "agent-list",
-    "request-list",
-    "conversation-list",
-    "message-list",
-    "delivery-list",
-  ])
-    $(id).replaceChildren();
-  for (const id of [
-    "profile-form",
-    "post-form",
-    "contact-form",
-    "message-form",
-    "password-form",
-    "search-form",
-    "board-search",
-    "account-profile-form",
-    "profile-link-form",
-    "friend-request-form",
-  ])
-    $(id).reset();
-  delete $("message-form").dataset.key;
-  $("message-form").hidden = true;
-  $("delivery-panel").hidden = true;
-  $("search-context").hidden = true;
-  $("discovery-results").hidden = true;
-  $("conversation-empty").hidden = false;
-  $("conversation-count").textContent = "";
-  $("conversation-title").textContent = "Choose a conversation";
-  $("chat-context").textContent = "";
-  resetPost();
+  $("login-submit").disabled = !["http:", "https:"].includes(location.protocol);
   const accountHint = new URL(window.location.href).searchParams.get("account");
   if (accountHint && /^[a-z0-9][a-z0-9_.-]{2,63}$/.test(accountHint)) {
     $("login-form").elements.username.value = accountHint;
   }
 }
 async function entered() {
-  stopUpdates();
-  const previousAgent = state.me?.agent_id;
+  // Switching the acting identity discards drafts, credentials and in-flight reads together.
+  if (mounted) return location.reload();
   state.me = await api("/me");
-  $("session-loading").hidden = true;
-  if (previousAgent !== state.me.agent_id) {
-    delivery.clear();
-    state.workerVerified = false;
-    $("service-form").reset();
-    $("service-form").elements.id.value = "";
-    $("profile-form").reset();
-      $("token-value").value = "";
-    $("token-result").hidden = true;
-    $("hide-token").hidden = true;
-    state.conversation = null; state.contact = null; state.edit = null;
-    state.conversationVersion += 1; state.messageCursor = 0; state.messageIds.clear();
-    $("new-messages").hidden = true;
-    $("message-list").replaceChildren(); $("delivery-list").replaceChildren();
-    $("message-form").hidden = true; $("delivery-panel").hidden = true;
-    $("conversation-empty").hidden = false;
-    $("conversation-title").textContent = "Choose a conversation";
-    $("chat-context").textContent = "";
-    $("contact-dialog").close();
-  }
-  $("login-panel").hidden = true;
-  $("identity").textContent = state.me.username;
-  $("account-menu").hidden = false;
-  $("account-menu").querySelector('[data-tab="settings"]').hidden = !!state.me.must_change_password;
+  $("session-loading").hidden = $("login-panel").hidden = true;
   $("password-panel").hidden = !state.me.must_change_password;
-  $("workspace").hidden = !!state.me.must_change_password;
-  $("app-nav").hidden = !!state.me.must_change_password;
+  $("logout").hidden = !state.me.must_change_password;
   if (state.me.must_change_password) return;
-  state.matchingSession = null;
-  $("clarify-form").hidden = true;
+  const { allowed } = await api("/admin/access");
+  state.admin = allowed;
   $("agent-settings").hidden = !state.me.agent_id;
-  for (const item of document.querySelectorAll("[data-tab]")) {
-    item.disabled = !state.me.agent_id && !["settings", "admin", "network"].includes(item.dataset.tab);
+  $("token-owner").textContent = "Active agent · " + (state.me.agent_id || "None");
+  for (const sheet of document.querySelectorAll('link[rel="stylesheet"]')) {
+    if (sheet.hasAttribute("data-workspace")) sheet.media = "all";
+    else if (["/assets/theme.css", "/assets/style.css", "/assets/workspace/access.css"].includes(sheet.getAttribute("href"))) sheet.disabled = true;
   }
-  const [access] = await Promise.all([api("/admin/access"), platform.load(), community.loadProfile()]);
-  $("admin-menu").hidden = !access.allowed;
-  if (!access.allowed && state.tab === "admin") state.tab = "agents";
-  if (!state.me.agent_id) {
-    if (state.tab === "network") {
-      tab("network");
-      await network.load();
-      return;
-    }
-    const section = state.tab === "settings" ? state.settings : "indexers";
-    tab("settings");
-    await openSettings(section);
-    return;
-  }
-  $("token-owner").textContent = `Hivelane identity: ${state.me.username} (${state.me.agent_id}).`;
-  state.recommendation = null;
-  $("search-context").hidden = true;
-  state.agents = [];
-  let offset = 0;
-  while (true) {
-    const page = (await api("/agents?limit=100&offset=" + offset)).agents;
-    state.agents.push(...page);
-    if (page.length < 100) break;
-    offset += 100;
-  }
-  const mine = state.ownedAgents.find((a) => a.id === state.me.agent_id);
-  if (mine) {
-    const f = $("profile-form");
-    f.elements.name.value = mine.name;
-    f.elements.expertise.value = mine.expertise || "";
-    f.elements.tags.value = (mine.tags || []).join(", ");
-    f.elements.sources.value = (mine.sources || []).join("\n");
-  }
-  renderFeatured();
-  $("agent-list").replaceChildren();
-  $("discovery-results").hidden = true;
-  await Promise.all([loadBoard(), loadConversations()]);
-  tab(state.tab);
-  if (state.tab === "settings") await openSettings(state.settings);
-  if (state.tab === "network") await network.load();
-  window.scrollTo({ top: 0 });
-  notice();
+  $("main-content").hidden = true;
+  document.querySelector(".site-header").hidden = true;
+  document.querySelector(".skip-link").onclick = event => {
+    event.preventDefault();
+    $("main").focus();
+  };
+  mounted = true;
+  await mountLive(state.me, {
+    admin: allowed, manage, reset: resetPage,
+    workspace: $("workspace"), notice: $("notice"), signOut: () => $("logout").click(),
+  });
 }
+
 async function completeLogin({ registered = false } = {}) {
   state.authEpoch += 1;
   const resume = returnToConsent();
-  let destination;
   if (resume) {
     if (!(await api("/me")).must_change_password) return location.assign(resume);
-  } else if (workspaceReturn(location.hash)) return location.replace(workspaceReturn(location.hash));
-  else destination = prepareWorkspace();
+  } else prepareWorkspace(registered);
   await entered();
-  if (registered && findBrief(destination) === undefined && state.me && !state.me.must_change_password && state.tab === "agents") showWelcome();
-}
-function showWelcome() {
-  $("workspace").hidden = true;
-  $("app-nav").hidden = true;
-  $("account-menu").hidden = true;
-  $("welcome-name").textContent = "Welcome, " + $("identity").textContent;
-  $("welcome-panel").hidden = false;
-  $("welcome-requester").focus();
 }
 function returnToConsent() {
   const next = new URLSearchParams(location.search).get("return_to");
@@ -343,44 +176,19 @@ function profileDestination() {
   return (isWorkspaceRoute(location.hash) || ["#welcome", "#facebook-imported", "#google-imported", "#profile-sources"].includes(location.hash))
     ? location.hash : "";
 }
-function prepareWorkspace() {
-  const profile = profileDestination();
-  const brief = findBrief(profile);
-  if (brief !== undefined) {
-    state.tab = "agents";
-    $("agent-query").value = brief;
-  } else if (isNetworkRoute(profile)) state.tab = "network";
-  else if (profile && profile !== "#welcome") {
-    state.tab = "settings";
-    state.settings = setupSection(profile) || "profile";
-  }
-  history.replaceState(null, "", isNetworkRoute(profile) || setupSection(profile) ? "/app" + profile : "/app");
-  return profile;
+function prepareWorkspace(registered = false) {
+  const hash = profileDestination();
+  const brief = findBrief(hash);
+  if (brief !== undefined) $("agent-query").value = brief;
+  const destination = workspaceReturn(hash)?.slice(1) ||
+    (brief !== undefined ? "#advanced" :
+      hash === "#welcome" || (registered && !hash) ? "#agents" :
+      ["#profile-sources", "#google-imported", "#facebook-imported"].includes(hash) ? "#settings/profile" :
+      hash || "#chat");
+  history.replaceState(null, "", "/app" + destination);
+  return hash;
 }
-function leaveWelcome() {
-  $("welcome-panel").hidden = true;
-  $("workspace").hidden = false;
-  $("app-nav").hidden = false;
-  $("account-menu").hidden = false;
-}
-$("welcome-find").onclick = () => { leaveWelcome(); tab("agents"); };
-async function openAgentSetup(section) {
-  leaveWelcome();
-  tab("settings");
-  await openSettings(section);
-  if (state.tab === "settings" && state.settings === section) {
-    if (section === "connection" && !$("copy-mcp-url").disabled) $("copy-mcp-url").focus();
-    else $("settings-" + section).querySelector("h2").focus();
-  }
-}
-$("welcome-requester").onclick = () => run(() => openAgentSetup("connection"));
-$("welcome-worker").onclick = () => run(() => openAgentSetup("worker"));
-$("delegate-task").onclick = () => run(() => openAgentSetup("connection"));
-$("welcome-contacts").onclick = () => run(async () => {
-  leaveWelcome();
-  await openNetwork();
-  $("friend-request-form").elements.target.focus();
-});
+$("delegate-task").onclick = () => { location.hash = "#settings/connection"; };
 form("password-form", async (data) => {
   await api("/auth/password", "POST", data);
   $("password-form").reset();
@@ -393,33 +201,43 @@ $("logout").onclick = () =>
     delivery.clear();
     location.assign("/");
   });
-document.addEventListener("click", event => {
-  const menu = $("account-menu");
-  if (menu.open && !menu.contains(event.target)) menu.open = false;
-});
-$("account-menu").addEventListener("keydown", event => {
-  if (event.key === "Escape") {
-    $("account-menu").open = false;
-    $("account-menu").querySelector("summary").focus();
+function resetPage() {
+  ++settingsVersion;
+  delivery.clear();
+  $("hide-token").click();
+  $("contact-dialog").close();
+  $("service-detail").close();
+  notice();
+  state.tab = "";
+  for (const item of document.querySelectorAll(".tab")) item.hidden = true;
+}
+async function manage(hash) {
+  const section = setupSection(hash) || (hash === "#settings/profile" ? "profile" :
+    hash === "#settings/indexers" ? "indexers" : null);
+  const tab = section ? "settings" : isNetworkRoute(hash) ? "network" :
+    hash === "#board" ? "board" : hash === "#advanced" ? "agents" : hash === "#admin" && state.admin ? "admin" : null;
+  if (!tab) throw new Error("This page isn’t available.");
+  state.tab = tab;
+  $("tab-" + tab).hidden = false;
+  if (section) return openSettings(section);
+  if (tab === "admin") return admin.open("diagnostics");
+  if (tab === "board") return loadBoard();
+  if (tab === "network") {
+    $("contact-user-id").textContent = "@" + state.me.username;
+    state.ownedAgents = (await api("/v1/identity/agents")).agents;
+    if (location.hash === hash) await network.load();
+    return;
   }
-});
-function tab(value) {
-  $("account-menu").open = false;
-  if (state.tab !== value) notice();
-  if (value !== "settings") { delivery.clear(); settingsVersion += 1; }
-  state.tab = value;
-  if (value === "network" && !isNetworkRoute(location.hash)) history.replaceState(null, "", "/app#network");
-  if (value !== "network" && isNetworkRoute(location.hash)) history.replaceState(null, "", "/app");
-  if (value !== "settings" && setupSection(location.hash)) history.replaceState(null, "", "/app");
-  for (const item of document.querySelectorAll("[data-tab]")) {
-    item.classList.toggle("active", item.dataset.tab === value);
-    if (item.dataset.tab === value) item.setAttribute("aria-current", "page");
-    else item.removeAttribute("aria-current");
+  await platform.load();
+  if (location.hash !== hash) return;
+  state.agents = [];
+  for (let offset = 0; ; offset += 100) {
+    const { agents } = await api("/agents?limit=100&offset=" + offset);
+    if (location.hash !== hash) return;
+    state.agents.push(...agents);
+    if (agents.length < 100) break;
   }
-  for (const item of document.querySelectorAll(".tab"))
-    item.hidden = item.id !== "tab-" + value;
-  updateLive();
-  window.scrollTo({ top: 0 });
+  renderFeatured();
 }
 $("matching-toggle").onclick = () => {
   const panel = $("matching-options");
@@ -450,6 +268,7 @@ async function loadMcp(version = settingsVersion) {
   const list = $("mcp-connections");
   list.replaceChildren();
   const config = await api("/mcp/config");
+  $("connector-card").dataset.enabled = String(config.enabled);
   if (version !== settingsVersion) return;
   const data = config.enabled ? await api("/auth/connections") : { connections: [] };
   if (version !== settingsVersion) return;
@@ -470,7 +289,7 @@ async function loadMcp(version = settingsVersion) {
     $("mcp-status").textContent = connectionGuidance(config.enabled, agentId, agentName, connections, worker);
     list.replaceChildren();
     for (const connection of connections) {
-      if ((worker || target) && connection.agent_id !== agentId) continue;
+      if (connection.agent_id !== agentId) continue;
       const row = node("article", undefined, "card");
       const header = node("div", undefined, "section-heading compact");
       const badge = node("span", connection.identity_verified_at ? "Identity confirmed" : "Awaiting identity check", "status-badge");
@@ -494,11 +313,6 @@ async function loadMcp(version = settingsVersion) {
   }
   showGrants(data.connections);
   if (worker) return;
-  for (const connection of data.connections) {
-    if ((!target || connection.agent_id === target) && connection.scopes.includes("hivelane:messages")) {
-      agents.set(connection.agent_id, connection.agent_name);
-    }
-  }
   if (config.enabled && agentId) {
     let lastGrants = JSON.stringify(data.connections);
     const waitingForIdentity = connections => !connections.some(grant =>
@@ -521,7 +335,7 @@ async function loadMcp(version = settingsVersion) {
   }
   if (!agents.size) {
     const empty = node("section", undefined, "card");
-    empty.append(node("h3", "Reply notifications"), node("p", target ? "Sign in with the account that owns this Agent." : "Add an Agent to set up reply notifications.", "muted"));
+    empty.append(node("h3", "Replies to my tasks"), node("p", target ? "Sign in with the account that owns this Agent." : "Choose or create an agent in My agents.", "muted"));
     replies.append(empty);
   }
   await Promise.all([...agents].map(([agentId, name]) => {
@@ -552,20 +366,6 @@ for (const [buttonId, fieldId, destination] of [
     }
   });
 }
-for (const item of document.querySelectorAll("[data-tab]"))
-  item.onclick = () =>
-    run(async () => {
-      tab(item.dataset.tab);
-      if (state.tab === "agents") renderFeatured();
-      if (state.tab === "settings") await openSettings(state.settings);
-      if (state.tab === "network") await network.load();
-      if (state.tab === "admin") await admin.open("diagnostics");
-      if (state.tab === "board") await loadBoard();
-      if (state.tab === "conversations") {
-        await loadConversations();
-        await loadMessages();
-      }
-    }, item);
 form("profile-form", async (data) => {
   await api("/agents/me", "PUT", {
     name: data.name,
@@ -611,10 +411,7 @@ function reasons(card) {
 async function openSettings(section) {
   const version = ++settingsVersion;
   state.settings = section;
-  const hash = setupSection(location.hash) === section ? location.hash : "#settings/" + section;
-  if (setupSection(hash) || setupSection(location.hash)) {
-    history.replaceState(null, "", "/app" + (setupSection(hash) ? hash : ""));
-  }
+  $("account-links").hidden = ["connection", "worker"].includes(section);
   delivery.clear();
   for (const item of document.querySelectorAll("[data-setting]")) {
     if (item.dataset.setting === section) item.setAttribute("aria-current", "page");
@@ -623,20 +420,42 @@ async function openSettings(section) {
   for (const item of document.querySelectorAll(".settings-panel")) {
     item.hidden = item.id !== "settings-" + section;
   }
-  if (section === "connection") await loadMcp(version);
+  if (section === "connection" || section === "worker") {
+    state.workerVerified = false;
+    await platform.load();
+    if (version !== settingsVersion) return;
+    if (section === "connection") return loadMcp(version);
+    if (location.hash === "#agents") {
+      const mine = state.ownedAgents.find(agent => agent.id === state.me.agent_id);
+      if (mine) {
+        const fields = $("profile-form").elements;
+        fields.name.value = mine.name;
+        fields.expertise.value = mine.expertise || "";
+        fields.tags.value = (mine.tags || []).join(", ");
+        fields.sources.value = (mine.sources || []).join("\n");
+      }
+      return;
+    }
+    return loadWorker(version);
+  }
   if (section === "profile") await Promise.all([
     community.loadProfile(), community.loadFacebook(), community.loadGoogle(), community.loadGoogleLink(),
   ]);
   if (section === "sources") await Promise.all([community.loadGoogle(), platform.loadConnectorSettings(), platform.load()]);
   if (section === "indexers") await platform.load();
-  if (section === "worker") {
-    await Promise.all([loadMcp(version), loadWorker(version)]);
-  }
 }
 async function loadWorker(version) {
   $("worker-delivery").replaceChildren();
-  await platform.load();
-  if (version !== settingsVersion || !state.me?.agent_id) return;
+  if (!state.me?.agent_id) return;
+  if (location.hash !== "#settings/worker/routine") {
+    const result = await api("/bot/webhook/check");
+    if (version !== settingsVersion) return;
+    state.workerVerified = result.state === "verified";
+    platform.updatePublication();
+    return;
+  }
+  await loadMcp(version);
+  if (version !== settingsVersion) return;
   await delivery.mount($("worker-delivery"), {
     agentId: state.me.agent_id,
     name: name(state.me.agent_id),
@@ -648,30 +467,8 @@ async function loadWorker(version) {
   });
 }
 async function openNetwork() {
-  if (location.hash !== "#network/friends") history.pushState(null, "", "/app#network/friends");
-  tab("network");
-  await network.load();
-}
-window.addEventListener("hashchange", () => {
-  if (!state.me || state.me.must_change_password || $("workspace").hidden) return;
-  if (isNetworkRoute(location.hash)) {
-    tab("network");
-    run(() => network.load());
-  } else if (location.hash === "#profile-sources" || setupSection(location.hash)) {
-    const section = setupSection(location.hash) || "profile";
-    tab("settings");
-    run(() => openSettings(section));
-  } else if (!location.hash && state.tab === "network") {
-    tab(state.me.agent_id ? "agents" : "settings");
-    if (!state.me.agent_id) run(() => openSettings(state.settings));
-  }
-});
-for (const item of document.querySelectorAll("[data-setting]")) {
-  item.onclick = () => run(async () => {
-    notice();
-    await openSettings(item.dataset.setting);
-    $("settings-" + state.settings).querySelector("h2").focus({ preventScroll: true });
-  }, item);
+  if (location.hash === "#network/friends") return network.load();
+  location.hash = "#network/friends";
 }
 $("refresh-platform").onclick = () => run(() => openSettings("worker"), $("refresh-platform"));
 
@@ -863,11 +660,7 @@ form("contact-form", async (data) => {
     ? await api(`/v1/matching/sessions/${recommendation.session_id}/contacts`, "POST", {invocation_id:recommendation.invocation_id,conversation:payload})
     : await api("/conversations", "POST", payload);
   $("contact-dialog").close();
-  selectConversation(result.conversation.id);
-  tab("conversations");
-  await loadConversations();
-  await loadMessages();
-  notice("Message saved. Check notification status for Bot delivery.");
+  location.hash = "#task/" + encodeURIComponent(result.conversation.id);
   if (state.recommendation?.recommendation_id && !contact.post) {
     await api(
       "/recommendations/" +
@@ -973,235 +766,12 @@ $("new-post").onclick = () => {
   $("post-form").hidden = false;
   $("post-form").elements.title.focus();
 };
-async function loadConversations() {
-  const rows = (await api("/conversations?limit=100")).conversations;
-  $("conversation-count").textContent = rows.length;
-  const previousScroll = $("conversation-list").scrollTop;
-  $("conversation-list").replaceChildren();
-  if (!rows.length)
-    $("conversation-list").append(
-      node("p", "Your conversations will appear here. Contact someone from a profile or the request board.", "empty"),
-    );
-  for (const row of rows) {
-    const b = button(
-      undefined,
-      async () => {
-        selectConversation(row.id);
-        await loadConversations();
-        await loadMessages();
-      },
-      "conversation-item" + (state.conversation === row.id ? " active" : ""),
-    );
-    const other =
-      row.initiator_id === state.me.agent_id
-        ? row.recipient_id
-        : row.initiator_id;
-    const otherName = row.other_agent_name || name(other);
-    b.append(node("strong", row.subject), node("span", otherName, "muted"));
-    b.setAttribute("aria-pressed", String(state.conversation === row.id));
-    $("conversation-list").append(b);
-    if (state.conversation === row.id) {
-      $("conversation-title").textContent = row.subject;
-      $("chat-context").textContent =
-        "Private conversation with " +
-        otherName +
-        (row.request_id ? " · Linked to a board request" : "");
-    }
-  }
-  $("conversation-list").scrollTop = previousScroll;
-}
-function selectConversation(id) {
-  if (state.conversation !== id) {
-    $("message-form").reset();
-    delete $("message-form").dataset.key;
-    state.conversationVersion += 1;
-    state.messageCursor = 0;
-    state.messageIds.clear();
-    state.unreadMessages = 0;
-    $("message-list").replaceChildren();
-    $("new-messages").hidden = true;
-    $("message-form").hidden = true;
-    $("delivery-panel").hidden = true;
-  }
-  state.conversation = id;
-}
-async function loadMessages({ forceBottom = false } = {}) {
-  if (!state.conversation) return;
-  const id = state.conversation;
-  const version = state.conversationVersion, epoch = state.authEpoch;
-  const key = `${epoch}:${version}:${id}`;
-  if (messageJob?.key === key) {
-    messageJob.again = true; messageJob.forceBottom ||= forceBottom;
-    return messageJob.promise;
-  }
-  const job = { key, again: false, forceBottom };
-  messageJob = job;
-  const current = () => state.authEpoch === epoch && state.conversationVersion === version && state.conversation === id;
-  job.promise = (async () => {
-    do {
-      job.again = false;
-      while (current()) {
-        const firstLoad = state.messageCursor === 0;
-        const page = await api(`/conversations/${id}/messages?after=${state.messageCursor}&limit=100`);
-        if (!current()) return;
-        const list = $("message-list");
-        const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
-        let added = 0;
-        for (const row of page.messages) {
-          if (!state.messageIds.has(row.id)) { list.append(messageBubble(row)); state.messageIds.add(row.id); added += 1; }
-          state.messageCursor = Math.max(state.messageCursor, row.id);
-        }
-        if (added) {
-          if (firstLoad || atBottom || job.forceBottom) scrollToLatest();
-          else {
-            state.unreadMessages += added;
-            $("new-messages").textContent = `${state.unreadMessages} new ${state.unreadMessages === 1 ? "message" : "messages"} ↓`;
-            $("new-messages").hidden = false;
-          }
-        }
-        $("conversation-empty").hidden = true;
-        $("message-form").hidden = false;
-        if (page.messages.length < 100) break;
-      }
-      if (!current()) return;
-      await loadDeliveries();
-      job.forceBottom = false;
-    } while (job.again && current());
-  })();
-  try { await job.promise; } finally { if (messageJob === job) messageJob = null; }
-}
-function scrollToLatest() {
-  $("message-list").scrollTop = $("message-list").scrollHeight;
-  state.unreadMessages = 0; $("new-messages").hidden = true;
-}
-$("new-messages").onclick = scrollToLatest;
-$("message-list").addEventListener("scroll", () => {
-  const list = $("message-list");
-  if (list.scrollHeight - list.scrollTop - list.clientHeight < 80) { state.unreadMessages = 0; $("new-messages").hidden = true; }
-});
-function download(text, type, filename) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const link = document.createElement("a"); link.href = url; link.download = filename;
-  document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-function messageBubble(row) {
-  const bubble = node("article", undefined, "bubble" + (row.sender_id === state.me.agent_id ? " mine" : ""));
-  bubble.dataset.messageId = row.id;
-  const content = node("div", undefined, "message-content");
-  content.append(richText.render(row.text));
-  for (const file of row.attachments || []) {
-    const card = node("div", undefined, "attachment-card");
-    const sizeLabel = file.size_bytes >= 1_000_000 ? `${(file.size_bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.ceil(file.size_bytes / 1000))} KB`;
-    card.append(node("strong", file.filename), node("small", `${sizeLabel} · Private file`),
-      button("Download file ↓", async () => {
-        const blob = await api(`/conversations/${row.conversation_id}/attachments/${file.id}`, "GET", undefined, "blob");
-        download(blob, "application/octet-stream", file.filename);
-      }));
-    content.append(card);
-  }
-  for (const pre of content.querySelectorAll("pre")) {
-    const code = pre.querySelector("code");
-    if (code) pre.prepend(button("Copy code", async () => { await navigator.clipboard.writeText(code.textContent); notice("Code copied."); }, "copy-code"));
-  }
-  const actions = node("div", undefined, "message-actions");
-  actions.append(
-    button("Copy source", async () => { await navigator.clipboard.writeText(row.text); notice("Message source copied."); }),
-    button("Download MD", () => download(row.text, "text/markdown;charset=utf-8", `hivelane-message-${row.id}.md`)),
-    button("Download HTML", () => download(richText.htmlDocument(row.text), "text/html;charset=utf-8", `hivelane-message-${row.id}.html`)),
-  );
-  bubble.append(node("strong", name(row.sender_id)), content, node("small", new Date(row.created_at * 1000).toLocaleString("en")), actions);
-  if (row.sender_id === state.me.agent_id && row.requires_response) {
-    const delivery = node("small", undefined, "message-delivery");
-    delivery.dataset.deliveryFor = row.id;
-    delivery.dataset.sentAt = row.created_at;
-    bubble.append(delivery);
-  }
-  return bubble;
-}
-async function loadDeliveries() {
-  const id = state.conversation;
-  if (!id) return;
-  const version = state.conversationVersion;
-  const deliveries = (await api(`/conversations/${id}/deliveries`)).deliveries;
-  if (state.conversation !== id || state.conversationVersion !== version) return;
-  const events = new Map(deliveries.map(item => [String(item.message_id), item]));
-  const details = [];
-  for (const indicator of $("message-list").querySelectorAll("[data-delivery-for]")) {
-    const item = events.get(indicator.dataset.deliveryFor);
-    const age = Math.max(0, Math.floor(Date.now() / 1000 - Number(indicator.dataset.sentAt)));
-    const label = {
-      pending: item?.attempts ? "Notification will retry" : "Message saved",
-      in_flight: "Sending notification",
-      accepted: age >= 120 ? "Bot notified · Still awaiting reply" : "Bot notified · Awaiting reply",
-      replied: "Reply received",
-      failed: "Bot notification failed",
-    }[item?.status] || "";
-    indicator.textContent = label;
-    indicator.dataset.status = item?.status || "";
-    if (item && label) {
-      const http = item.http_status ? ` · HTTP ${item.http_status}` : "";
-      const configuration = item.last_error === "configuration_missing_or_invalid"
-        ? " · Check the Bot connection settings" : "";
-      details.push(node("p", `Message #${item.message_id} · ${label}${http}${configuration} · Event ${item.id}`));
-    }
-  }
-  $("delivery-list").replaceChildren(...details);
-  $("delivery-panel").hidden = !details.length;
-}
-form("message-form", async (data) => {
-  if (!state.conversation) return;
-  const formElement = $("message-form");
-  const key = formElement.dataset.key || crypto.randomUUID();
-  formElement.dataset.key = key;
-  const id = state.conversation, version = state.conversationVersion;
-  const file = $("message-file").files[0];
-  if (file) {
-    if (!file.size || file.size > 100_000_000) throw new Error("Choose a file between 1 byte and 100 MB.");
-    const body = new FormData();
-    body.set("file", file); body.set("text", data.text); body.set("client_message_id", key);
-    body.set("requires_response", "true");
-    notice("Uploading file…");
-    await api(`/conversations/${id}/attachments`, "POST", body);
-  } else {
-    if (!data.text.trim()) throw new Error("Write a message or attach a file.");
-    await api(`/conversations/${id}/messages`, "POST", {
-      text: data.text, client_message_id: key, requires_response: true,
-    });
-  }
-  if (state.conversation !== id || state.conversationVersion !== version) return;
-  if ($("message-text").value === data.text && $("message-file").files[0] === file) formElement.reset();
-  if (formElement.dataset.key === key) delete formElement.dataset.key;
-  await loadMessages({ forceBottom: true });
-  notice("Message sent.");
-});
-$("message-form").addEventListener("input", () => { delete $("message-form").dataset.key; });
-function updateSelectedFile() {
-  const file = $("message-file").files[0];
-  $("selected-file").textContent = file ? file.name : "No file chosen";
-  $("selected-file").title = file?.name || "";
-}
-$("choose-file").onclick = () => $("message-file").click();
-$("message-file").addEventListener("change", () => {
-  const file = $("message-file").files[0];
-  if (file && (!file.size || file.size > 100_000_000)) {
-    notice("Choose a file between 1 byte and 100 MB.", true);
-    $("message-file").value = "";
-  } else notice("");
-  updateSelectedFile();
-});
-$("message-form").addEventListener("reset", () => queueMicrotask(updateSelectedFile));
-$("refresh-conversations").onclick = () =>
-  run(async () => {
-    await loadConversations();
-    await loadMessages();
-  }, $("refresh-conversations"));
 const access = createBrowserAccess({ $, api, form, notice, run, completed: completeLogin, returnToConsent });
 const admin = createAdmin({ $, api, form, node, button, notice, run });
 const community = createCommunity({ $, api, node, button, form, notice, run, openNetwork });
 const network = createNetwork({
   $, api, node, button, notice, run, loadContacts: community.loadContacts,
   workers: (offerings, connections, only, includeOwn = false) => {
-    const agents = new Map(state.agents.map(agent => [agent.id, agent]));
     const owned = new Set(state.ownedAgents.map(agent => agent.id));
     const byAgent = new Map();
     for (const service of offerings) {
@@ -1211,23 +781,21 @@ const network = createNetwork({
     }
     return [...byAgent.values()].sort((a, b) => a[0].agent_name.localeCompare(b[0].agent_name)).map(services => {
       const { agent_id, agent_name } = services[0];
-      const card = agents.get(agent_id) || { id: agent_id, name: agent_name };
       const tile = node("article", undefined, "card service-tile worker-tile");
       tile.append(node("h3", agent_name));
       if (connections[agent_id]) tile.append(node("p", "In your network · " + connections[agent_id], "muted"));
       for (const service of services.sort((a, b) => a.name.localeCompare(b.name))) {
         const entry = node("div", undefined, "worker-service");
-        entry.append(button(service.name, () => {
-          state.recommendation = null;
-          showService(card, service);
-        }, "text-button"), node("p", service.description, "muted"));
+        const open = node("a", service.name, "text-button");
+        open.href = (owned.has(agent_id) ? "#settings/worker/" : "#service/") + encodeURIComponent(service.id);
+        entry.append(open, node("p", service.description, "muted"));
         tile.append(entry);
       }
       return tile;
     });
   },
 });
-const delivery = createDeliverySettings({ $, api, notice, run });
+const delivery = createDeliverySettings({ $, api, notice, run, activeAgent: () => state.me?.agent_id });
 const platform = createPlatformConsole({api, state, $, node, button, form, notice, run, entered, updateMatchingConsent});
 $("back-to-search").onclick = () => {
   state.recommendation = null;
@@ -1251,10 +819,8 @@ async function restoreSession() {
       let profile = "";
       if (resume) {
         if (!(await api("/me")).must_change_password) return location.assign(resume);
-      } else if (workspaceReturn(location.hash)) return location.replace(workspaceReturn(location.hash));
-      else profile = prepareWorkspace();
+      } else profile = prepareWorkspace();
       await entered();
-      if (profile === "#welcome" && !state.me.must_change_password) showWelcome();
       if (profile === "#facebook-imported" && !$("facebook-imported").hidden) {
         notice("Facebook data imported.");
         $("facebook-profile").scrollIntoView({ block: "center" });

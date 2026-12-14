@@ -38,7 +38,7 @@ async function complete() {
         const resume = state === storedState && typeof returnTo === "string" &&
           (/^\/oauth\/consent\?request=[A-Za-z0-9_-]{20,100}$/.test(returnTo) ||
             (returnTo.startsWith("/app#") && isWorkspaceRoute(returnTo.slice(4))));
-        const landing = registered ? "/app#welcome" : "/app#network";
+        const landing = registered ? "/app#agents" : "/app#chat";
         location.replace(linked ? "/app#profile-sources" : resume ? returnTo : landing);
       } else location.replace(contactsSetup ? "/app#settings/sources" : "/app#google-imported");
     } else if (!signin && result.status === 401) {
