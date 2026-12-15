@@ -1,15 +1,17 @@
 // Decide which workspace to start before attaching any handlers or reading demo data.
 import { isWorkspaceRoute, workspaceReturn } from "../workspace-route.js";
 
+const assetRoot = new URL("../", import.meta.url);
+
 function loadFile(path) {
   return new Promise((resolve, reject) => {
     const style = path.endsWith(".css");
     const tag = document.createElement(style ? "link" : "script");
     if (style) {
       tag.rel = "stylesheet";
-      tag.href = "/assets/" + path;
+      tag.href = new URL(path, assetRoot).href;
     } else {
-      tag.src = "/assets/" + path;
+      tag.src = new URL(path, assetRoot).href;
     }
     tag.onload = resolve;
     tag.onerror = reject;
@@ -33,7 +35,7 @@ async function showExamples() {
     const link = document.createElement("link");
     link.rel = "preload";
     link.setAttribute("as", "script");
-    link.href = "/assets/" + path;
+    link.href = new URL(path, assetRoot).href;
     document.head.append(link);
   }
   await Promise.all(styles.map(name => loadFile("guest/" + name + ".css")));

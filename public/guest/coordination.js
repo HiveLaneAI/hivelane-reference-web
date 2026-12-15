@@ -67,7 +67,6 @@ function coordFromForm(form){
     duration:Number(fields.get('duration')),sender:fields.get('sender')||''};
 }
 function coordAskLabel(d){
-  if(!state.signed)return 'Try as River to continue';
   return d.guests.length===1?'Ask '+shortName(d.guests[0])+'’s agent':'Ask their agents';
 }
 function coordSummary(d){
@@ -158,7 +157,7 @@ function coordInviteView(m,closed=false){
   </form>`;
 }
 function coordDetail(m){
-  if(!m||!state.signed)return missingView();
+  if(!m)return missingView();
   const locations=['host',...m.guests];
   const closed=m.closed||!m.guests.every(canCoordinate);
   const choose=`<section class="coord-options"><h2>Choose a start time</h2>
@@ -174,7 +173,6 @@ function coordDetail(m){
 }
 function coordPermissionPage(){
   const heading=header('Who can ask for my time?','Allow individual friends to ask for open times. Asking them for a time leaves these choices unchanged.');
-  if(!state.signed)return `<div class="detail coord">${heading}${action('coord-login','Try as River to manage sharing')}</div>`;
   const friends=state.network.friends.filter(id=>Object.hasOwn(specialists,id));
   if(!friends.length)return `<div class="detail">${heading}${empty('No friends yet','Sharing is off.',link('network','My network','secondary'))}</div>`;
   return `<div class="detail coord">${heading}
@@ -193,7 +191,7 @@ function coordPermissionPage(){
 }
 function coordPreview(id){
   const panel=$('#coord-preview');
-  if(!state.signed||!panel||!isFriend(id))return;
+  if(!panel||!isFriend(id))return;
   const allowed=(state.network.shareSlots||[]).includes(id);
   panel.hidden=false;
   panel.innerHTML=`<div class="between"><h2>What ${shortName(id)} sees</h2>${badge(allowed?'Allowed':'Private',allowed)}</div>
@@ -223,7 +221,6 @@ function coordinateInput(field){
   }
 }
 function coordinateSubmit(form){
-  if(!state.signed){signIn();return;}
   if(form.id==='coord-permissions'){
     const grants=new FormData(form).getAll('allow');
     state.network.shareSlots=state.network.friends.filter(id=>grants.includes(id));
@@ -253,12 +250,11 @@ function coordinateSubmit(form){
 }
 function coordinateAction(id){
   if(!id.startsWith('coord-'))return false;
-  if(id==='coord-login'){signIn();return true;}
   if(id.startsWith('coord-preview-')){
     coordPreview(id.slice('coord-preview-'.length));return true;
   }
   const m=coordCurrent();
-  if(!state.signed||!m||m.closed||!m.guests.every(canCoordinate))return true;
+  if(!m||m.closed||!m.guests.every(canCoordinate))return true;
   if(id.startsWith('coord-slot-')){
     const t=coordOptions(m)[Number(id.slice('coord-slot-'.length))];
     if(t==null)return true;

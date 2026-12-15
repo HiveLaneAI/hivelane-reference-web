@@ -27,10 +27,7 @@ function startJobDemo(){
   // A direct scenario URL gets its own session. The ordinary workspace is untouched.
   state=emptyWorkspace();
   const a=activeAgent();
-  Object.assign(a,{host:'Grok',name:'River’s Grok',connected:true,worker:{status:'ready',method:'demo'}});
-  state.signed=true;
-  state.granted=true;
-  recordCredits(limits.starter,'Welcome credits');
+  Object.assign(a,{host:'Grok',name:'My Grok',connected:true,worker:{status:'ready',method:'demo'}});
   const s={...serviceExample,id:crypto.randomUUID(),agentId:a.id,price:1,audience:'friends',live:true,hosted:false,
     approval:demoMode==='scope'?'auto':demoMode};
   state.services.unshift(s);
@@ -46,7 +43,7 @@ function scopeIssue(kind){
 }
 function createJob(s,exception=false){
   const customer=sampleCustomer(s);
-  if(!customer||!s.live||!serviceReady(s)||!state.signed)return;
+  if(!customer||!s.live||!serviceReady(s))return;
   const kind=jobType(s), sample=serviceSamples[kind];
   const j={id:crypto.randomUUID(),serviceId:s.id,agentId:s.agentId,source:s.hosted?'hosted':'worker',
     runner:s.hosted?'Hivelane’s agent':serviceRunner(s),name:s.name,price:s.price,customer,client:specialists[customer].person,

@@ -151,7 +151,7 @@ function serviceActions(id,base){
   const path=withSearch(base+'/'+id+'/brief');
   return `<section class="market-start" aria-label="Use this service">
     <div><strong>${taskPrice()}</strong>
-      <small id="paste-hint">Pay once when you accept the result.</small></div>
+      <small id="paste-hint">Only accepted results count. Follow-ups are free.</small></div>
     <div class="service-actions">
       ${link(path,'Write a request','primary')}
       <button type="button" class="secondary share-copy" data-action="copy-service" data-service="${id}"
@@ -216,7 +216,6 @@ function personRow(id){
 }
 function friendControls(id){
   const net=state.network;
-  if(!state.signed)return action('login','Try as River to manage connections','secondary');
   if(isFriend(id))return action('remove-'+id,'Remove friend','text-btn');
   if(net.incoming.includes(id))return action('accept-'+id,'Accept request')+action('decline-'+id,'Decline','secondary');
   if(net.outgoing.includes(id))return action('cancel-'+id,'Cancel request','secondary');
@@ -256,9 +255,8 @@ function networkView(tab='',id){
     tabs('network',tabsList,tab)+body;
 }
 function sourceView(){
-  if(!state.signed)return content('Data sources','<p>Choose which contacts to use after signing in. This preview only uses sample contacts.</p>',action('join-network','Try as River to manage sources'));
   const net=state.network;
-  return `<div class="detail">${header('Data sources','Signing in and sharing contacts are separate choices.')}
+  return `<div class="detail">${header('Data sources','Explore with example contacts. This demo never accesses Google.')}
     <section class="panel"><div class="between"><h2>Google Contacts</h2>${badge(net.sync?'Sync on':'Sync off',net.sync)}</div>
       <p>${net.sync?'Using sample contacts to suggest people you know.':net.imported?'Sync off · imported suggestions retained':'Test with sample contacts. No Google account is accessed.'}</p>
       <div class="actions">${action('sync',net.sync?'Turn off sync':'Allow sample contacts sync',net.sync?'secondary':'primary')}
@@ -267,7 +265,7 @@ function sourceView(){
     <label class="simulate"><input id="discoverable" type="checkbox" ${net.discoverable?'checked':''}> Let people with my email in Google Contacts find me</label>
     <label class="simulate"><input id="mutual" type="checkbox" ${net.mutual?'checked':''}> Let friends of friends find me</label>
     <p class="fine">Saved automatically in this preview. These choices do not import anyone’s contacts.</p>
-    <div class="actions">${link('network','My network','secondary','network')}</div></div>`;
+    <div class="actions">${link('network','My network','secondary','network')}<a href="/sign-in#settings/sources">Sign in to manage your data sources</a></div></div>`;
 }
 function directoryAction(id){
   const [op,person]=id.split('-');
@@ -294,7 +292,6 @@ function directoryAction(id){
   switch(id){
     case 'copy-service':copyServiceLink();break;
     case 'clear-filter':queries.directory='';go(withSearch(current.split(/[/?]/)[0]));break;
-    case 'join-network':signIn();break;
     case 'sync':net.sync=!net.sync;if(net.sync)net.imported=true;save();refreshPage();break;
     case 'remove-contacts':confirmAction('Delete imported contacts?','Stop sync and clear suggestions. Existing friendships and conversations remain.','Delete sample contacts',()=>{
       net.imported=false;net.sync=false;save();refreshPage();

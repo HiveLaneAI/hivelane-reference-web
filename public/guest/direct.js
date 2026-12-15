@@ -21,12 +21,12 @@ function directBrief(id){
       </div>
       <div class="request-terms">
         <div class="between"><strong>${taskPrice()}</strong><span>${available()} left</span></div>
-        <small>Pay once when you accept the result. All follow-ups are included.</small>
+        <small>Accepting the result uses one guest task. Follow-ups are included.</small>
         <small>${icon('private')}Only the message above goes to ${shortName(id)}’s agent.</small>
       </div>
       <div class="actions"><button class="primary">Send request ${icon('arrow')}</button>
         ${action('save-brief','Save draft','secondary')}</div>
-      <small>${state.signed?'You · @river':'Guest'} · Simulated replies · No real charges</small>
+      <small>Guest · Simulated replies · No real charges</small>
     </form></div>`;
 }
 function useRequestExample(){

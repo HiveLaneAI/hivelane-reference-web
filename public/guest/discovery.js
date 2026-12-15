@@ -29,7 +29,6 @@ function withSearch(path,origin=searchThread()){
 function findSpecialists(t,input){
   (t.search??=[]).push(input);
   t.draft='';
-  receipt='';
   if(!inPrivate())setRoute('chat/'+t.id,true);
   save();
   render();
@@ -78,11 +77,11 @@ function discoveryView(t){
 function privateRequest(id){
   const t=thread();
   if(!inPrivate()||!t.search||t.topic||!specialistIds.includes(id))return;
-  if(!available()){openModal(state.signed?'plans':'signup');return;}
+  if(!available()){showLimit();return;}
   const body=`<p>${specialists[id].title} · ${taskPrice()} on acceptance. Questions are free.</p>
     <label>Your message<textarea required maxlength="4000" id="private-request">${escapeHtml(searchBrief(t))}</textarea></label>
     <p>Only this message goes to ${shortName(id)}’s agent. This chat stays out of history.</p>`;
-  openModal('private-request',dialogContent('Write a request',body,action('private-send-'+id,'Send request')+action('close','Cancel','secondary')));
+  openModal(dialogContent('Write a request',body,action('private-send-'+id,'Send request')+action('close','Cancel','secondary')));
 }
 function discoveryAction(id){
   const target=id.split('-').at(-1);

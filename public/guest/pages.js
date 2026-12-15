@@ -9,7 +9,7 @@ const sections={
   agents:['agent','My agents'],help:['agent','My agents'],work:['agent','My agents'],
   connect:['agent','My agents'],host:['agent','My agents'],jobs:['tasks','My tasks'],
   tasks:['tasks','My tasks'],board:['board','Request board'],network:['network','My network'],
-  credits:['plans','Credits & pricing'],account:['account','Account'],chat:['new','Chat']
+  credits:['plans','Demo activity'],account:['account','Guest'],chat:['new','Chat']
 };
 let current='';
 let toast;
@@ -48,49 +48,32 @@ function creditsView(id){
     if(!entry)return missingView();
     return `<div class="detail">${header(entry.label,'Demo transaction · '+entry.time)}
       <section class="panel"><div class="between"><span>Change</span><b>${signedAmount(entry.amount)} ${Math.abs(entry.amount)===1?'credit':'credits'}</b></div>
-      ${entry.label==='Demo credit pack'?'<div class="between"><span>Illustrative price</span><span>$5 · No charge</span></div>':''}
       <div class="between"><span>Balance after</span><b>${helpCredits(entry.balance)}</b></div></section>
       <div class="actions">${entry.route?link(entry.route,'Open task','primary'):''}${link('credits','Credit activity','secondary')}</div></div>`;
   }
-  const earned=state.ledger.filter(t=>t.label==='Service delivery').reduce((sum,t)=>sum+t.amount,0);
-  return header('Credits & pricing','You pay once per task when you accept the result. Questions, follow-ups and scheduling with friends are free.')+
-    `<div class="panel balance-panel"><div><span>${state.signed?'Available credits':'Guest tasks left'}</span><strong>${available()}</strong>
-      <small>${state.signed?`${earned} earned from service deliveries`:'Try 3 credits as River'}</small></div>
-      ${state.signed?action('checkout','Review 10 credits · $5'):action('login','Get starter credits')}</div>
-      <p class="fine">Illustrative prices. No actual payments or payouts.</p>`+
+  return header('Demo activity','Accepting a result uses one guest task. Questions, follow-ups and scheduling are free.')+
+    `<div class="panel balance-panel"><div><span>Guest tasks left</span><strong>${available()}</strong>
+      <small>${helpCredits(state.credits)} earned from simulated jobs</small></div></div>
+      <p class="fine">No payments or payouts. Demo credits stay in this tab.</p>`+
     subhead('Activity')+
     (state.ledger.length?state.ledger.map(entry=>row('credits/'+entry.id,'wallet',entry.label,entry.time,badge(signedAmount(entry.amount),entry.amount>0))).join(''):'<p>No credit activity yet.</p>');
 }
 function signedAmount(amount){return (amount>0?'+':'')+amount;}
-function accountView(tab){
-  if(!state.signed)return content('Try the sample account',
-    '<p>Try the workspace as River. The demo stays in this tab and uses no password or Google permissions.</p>',
-    loginControls()+action('new','Continue as guest','text-btn')+action('reset','Reset this demo','text-btn'));
-  const profile=state.profile;
-  if(tab==='profile')return `<div class="detail">${header('Edit profile','Preview the introduction that other members see.')}
-    <form id="profile-form" class="form-fields">
-    <label>Display name<input name="name" maxlength="50" required value="${escapeHtml(profile.name)}"></label>
-    <label>About<textarea name="bio" rows="5" maxlength="400">${escapeHtml(profile.bio)}</textarea></label>
-    <div class="actions"><button class="primary">Save profile</button>${link('account','Cancel','secondary')}</div></form></div>`;
-  if(tab==='preview')return `<div class="detail">${header(escapeHtml(profile.name),'@river · Member preview')}<p class="prose">${escapeHtml(profile.bio||'No introduction yet.')}</p>
-    ${subhead('Published workers')}${state.services.filter(s=>s?.live).map(s=>`<article class="panel"><h2>${escapeHtml(s.name)}</h2><p>${escapeHtml(s.description)}</p>${link('work/'+s.id+'/preview','Customer preview →')}</article>`).join('')||'<p>No services published yet.</p>'}
-    <div class="actions">${link('account/profile','Edit profile','secondary')}${link('work','Manage services')}</div></div>`;
-  return header('Your account','This preview uses one sample account in the current tab.')+
-    `<section class="panel owner"><span class="avatar">${escapeHtml(profile.name[0].toUpperCase())}</span><div><h2>${escapeHtml(profile.name)}</h2><p>@river</p></div>${link('account/preview','View profile','secondary')}</section>`+
-    subhead('Settings')+
-    row('account/profile','user','Edit profile','Display name and introduction')+
-    row('network/availability','calendar','Availability','Choose whose agents can ask for your free time')+
-    row('settings/sources','people','Data sources','Sample Google Contacts and discoverability')+
-    row('agents','agent','My agents','Connections, services and hosting')+
-    row('credits','wallet','Credits &amp; pricing',state.credits+' demo credits available')+
-    subhead('Interactive demo')+`<p class="fine">Reset to repeat the guest journey. This clears only this tab’s demo.</p>${action('reset','Reset this demo','text-btn')}`;
+function guestView(){
+  return header('Guest','Your demo chats and settings stay in this tab. Signing in opens your own workspace without importing them.')+
+    `<div class="actions">${accountLinks()}</div>`+
+    subhead('In this demo')+
+    row('network/availability','calendar','Availability','Choose which friends can ask for free time')+
+    row('settings/sources','people','Data sources','Explore with example contacts')+
+    row('credits','wallet','Demo activity',available()+' of '+limits.guest+' guest tasks left')+
+    action('reset','Reset this demo','text-btn');
 }
 function accountAction(id){
   if(id!=='reset')return false;
-  confirmAction('Start over?','Clear the demo chats, profile, services, contacts and credits for this tab?','Reset this demo',()=>{
+  confirmAction('Start over?','Clear the demo chats, services, contacts and credits for this tab?','Reset this demo',()=>{
     pendingChecks.forEach(timer=>clearTimeout(timer));
     stopJobClock();
-    sessionStorage.removeItem(key);history.replaceState(null,'','#chat');location.reload();
+    state=emptyWorkspace();save();history.replaceState(null,'','#chat');location.reload();
   });
   return true;
 }
@@ -111,7 +94,7 @@ function viewFor(path){
     case 'connect':case 'agents':return agentView(path);
     case 'board':return boardView(tab,mode);
     case 'settings':return tab==='sources'?sourceView():missingView();
-    case 'account':return accountView(tab);
+    case 'account':return guestView();
     case 'credits':return creditsView(tab);
     default:return missingView();
   }
@@ -265,9 +248,6 @@ view.addEventListener('submit',e=>{
     case 'connect-form':case 'rename-agent':agentSubmit(form);break;
     case 'brief-form':sendBrief(form);break;
     case 'post-form':savePost(form);break;
-    case 'profile-form':
-      state.profile={name:form.elements.name.value.trim(),bio:form.elements.bio.value.trim()};
-      save();go('account/preview',true);notify('Profile saved in this demo');break;
   }
 });
 state=initial();

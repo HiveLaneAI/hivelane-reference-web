@@ -26,7 +26,7 @@ const icons = {
   arrow:'<path d="M12 20V4m-7 7 7-7 7 7"/>'
 };
 all('[data-icon]').forEach(i => {i.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24">'+icons[i.dataset.icon]+'</svg>';});
-const limits = {guest:8,starter:3,pack:10,price:'$5'};
+const limits = {guest:8};
 const templates = {
   code:{label:'Noor · Frontend engineer',prompt:'My search results sometimes show an older query. Help me fix it and test it.',steps:[
     ['When I type two queries quickly, I can see the first result overwrite the second. Are you already debouncing the input?','Yes, but two requests can still overlap.'],
@@ -57,26 +57,37 @@ const templates = {
 function freshThread(){return {id:crypto.randomUUID(),messages:[],draft:'',topic:null};}
 const demoMode=new URLSearchParams(location.search).get('demo');
 const jobDemo=['auto','review','manual','scope'].includes(demoMode);
-const key='hivelane-guest-workspace-v12'+(jobDemo||demoMode==='portfolio'?'-sample-'+demoMode:'');
+const previousKey='hivelane-guest-workspace-v12'+(jobDemo||demoMode==='portfolio'?'-sample-'+demoMode:'');
+const key=previousKey+'-guest';
 function initial(){
-  try{const value=JSON.parse(sessionStorage.getItem(key));if(value?.version===1 && value.threads?.length) return value;}catch{}
+  try{
+    const current=JSON.parse(sessionStorage.getItem(key));
+    if(current?.version===2 && current.threads?.length)return current;
+    // Carry over anonymous work only. Never restore a simulated member or its balance.
+    const old=JSON.parse(sessionStorage.getItem(previousKey));
+    if(old?.version===1 && !old.signed && old.threads?.length){
+      const guest=emptyWorkspace();
+      for(const field of ['threads','selected','saved','briefs','guestUsed','network','agents','agentId']){
+        if(Object.hasOwn(old,field))guest[field]=old[field];
+      }
+      return guest;
+    }
+  }catch{}
   return emptyWorkspace();
 }
 function emptyWorkspace(){
   const first=freshThread(),draft=newAgent();
-  return {version:1,profile:{name:"River",bio:"I host a podcast about how small teams build software."},saved:[],jobs:[],ledger:[],posts:[],briefs:{},signed:false,guestUsed:0,credits:0,granted:false,agentId:draft.id,agents:[draft],services:[],network:{sync:false,imported:false,discoverable:false,mutual:false,friends:["time","translate"],outgoing:[],incoming:["code"]},offerDismissed:false,threads:[first],selected:first.id};
+  return {version:2,saved:[],jobs:[],ledger:[],posts:[],briefs:{},guestUsed:0,credits:0,agentId:draft.id,agents:[draft],services:[],network:{sync:false,imported:false,discoverable:false,mutual:false,friends:["time","translate"],outgoing:[],incoming:["code"]},threads:[first],selected:first.id};
 }
 let state;
 let privateThread=null;
-let modalPage='';
 
 let returnFocus=null;
-let receipt='';
 const inPrivate=()=>privateThread!==null;
 const thread=()=>privateThread??state.threads.find(t=>t.id===state.selected);
 function save(){try{sessionStorage.setItem(key,JSON.stringify(state));}catch{/* Private browser storage may be unavailable. */}}
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function available(){return state.signed?state.credits:limits.guest-state.guestUsed;}
+function available(){return Math.max(0,limits.guest-state.guestUsed);}
 function showMenu(open){
   const wasOpen=document.body.classList.contains('menu');
   if(open===wasOpen)return;
@@ -130,13 +141,8 @@ function render(){
   const unread=state.jobs.filter(jobNeedsOwner).length;
   $('#job-count').hidden=!unread;
   $('#job-count').textContent=unread;
-  $('#account span').textContent=state.signed?'River · Demo':'Sample account';
-  $('#meter').textContent=(state.signed?helpCredits(state.credits):available()+' of '+limits.guest+' guest tasks left')+(inPrivate()?' · Excluded from history':'');
+  $('#meter').textContent=available()+' of '+limits.guest+' guest tasks left'+(inPrivate()?' · Excluded from history':'');
   $('#meter-action').hidden=available()>0||Boolean(t.messages.length);
-  $('#meter-action').textContent=state.signed?'View credit packs':'Try the sample account';
-  $('#meter-action').dataset.action=state.signed?'plans':'signup';
-  $('#credit-receipt').textContent=receipt;
-  $('#credit-receipt').hidden=!receipt;
   $('#message').value=t.draft;
   $('#message').placeholder=searching?'Add details to refine the matches…':t.direct?'Reply to '+shortName(t.topic)+'’s agent…':used?'Write a message…':'What do you need help with?';
   $('#composer').hidden=Boolean(t.quote&&t.completed);
@@ -147,8 +153,6 @@ function render(){
   renderSender();
   const recent=state.threads.filter(r=>r.messages.length||r.search);
   $('#history').innerHTML=recent.length?recent.slice().reverse().map(r=>'<button data-thread="'+r.id+'" aria-current="'+(!onPage&&!inPrivate()&&r.id===state.selected)+'"><span>'+escapeHtml(r.messages[0]?.input||r.search[0])+'</span></button>').join(''):'<p>Your chats appear here.</p>';
-  $('#offer').hidden=onPage || t.messages.length>0 || state.signed || available()>1 || state.offerDismissed || $('#modal').open;
-  $('#offer-copy').textContent=available()>0?'One guest task left. Try 3 demo credits as River.':'Guest tasks used. Try 3 demo credits as River.';
   $('#send').disabled=waitingForReply(t)||t.draft.trim().length===0;
 }
 // A tall delivery can push the result above a short screen. Start at the result.
@@ -190,8 +194,7 @@ function send(){
   }
   if(!t.post&&!t.topic){findSpecialists(t,input);return;}
   if(t.viaAgent&&!canContinue(t))return;
-  if(t.topic&&!t.messages.length&&!available()){openModal(state.signed?'plans':'signup');return;}
-  receipt='';
+  if(t.topic&&!t.messages.length&&!available()){showLimit();return;}
   const m=reply(input);
   appendReply(t,m);
   if(m.due)resumeReply(t);
@@ -206,70 +209,36 @@ function send(){
 }
 
 const action=(id,label,cls='primary')=>`<button type="button" class="${cls}" data-action="${id}">${label}</button>`;
-const choice=(id,title,description)=>`<button type="button" class="choice" data-action="${id}"><strong>${title}</strong><span>${description}</span></button>`;
-const content=(title,body,controls='')=>`<div class="detail"><h1>${title}</h1>${body}<div class="actions">${controls}</div></div>`;
 const dialogContent=(title,body,controls='')=>`<h2 id="modal-title">${title}</h2>${body}<div class="actions">${controls}</div>`;
 
 let onAccept=null;
-let loginTarget='';
 function confirmAction(title,body,label,callback){
   onAccept=callback;
-  openModal('confirm',dialogContent(title,`<p>${body}</p>`,action('confirm',label)+action('close','Cancel','secondary')));
+  openModal(dialogContent(title,`<p>${body}</p>`,action('confirm',label)+action('close','Cancel','secondary')));
 }
-function signIn(target=current){
-  loginTarget=target;
-  openModal('login');
+function accountLinks(){
+  return '<a class="primary" href="/sign-in#workspace">Sign in</a>'+
+    '<a class="secondary" href="/sign-in?mode=register#workspace">Create account</a>';
 }
-function loginControls(){
-  return action('authenticate','Try as River')+'<a class="secondary" href="/sign-in#workspace">Sign in to your own workspace</a>';
+function showLimit(){
+  openModal(dialogContent('No guest tasks left',
+    '<p>You can still read your chats and follow up on accepted tasks. Sign in or create an account to start a real task. Your demo stays in this tab.</p>',accountLinks()));
 }
-function openModal(page,html){
-  if(!$('#modal').open) returnFocus=document.activeElement;
-  modalPage=page;
-  if(page==='signup'||page==='login'){
-    html=dialogContent('Try the sample account',
-      '<p>'+(available()===0?'You’ve used your guest tasks. ':'')+
-      (loginTarget?'Explore as River without signing in.':'Get three demo credits and keep exploring.')+
-      '</p><p class="fine">This demo stays in this tab. No messages or credits transfer to your account.</p>',loginControls());
-  }
-  if(page==='onboard')html=roleChoices(true);
-  if(page==='plans')html=dialogContent('Credits &amp; pricing','<p>Accept a specialist’s delivery for one demo credit. Questions and follow-ups are included.</p><p class="amount">10 credits · $5</p><p class="fine">Simulated purchase only.</p>',action('checkout','Review credit pack')+action('plans','View activity','secondary'));
-  if(page==='checkout')html=dialogContent('Review credit pack',`<p class="amount">10 credits · $5 total</p><p>Balance after purchase: ${state.credits+10} credits.</p><p class="fine">No payment details or real charges in this demo.</p>`,action('purchase','Confirm demo purchase')+action('close','Cancel','secondary'));
-  if(page==='purchased')html=dialogContent('10 demo credits added',`<p>Your balance is ${state.credits} credits.</p>`,action('close',current.startsWith('chat')?'Return to chat':'Done')+action('receipt','View receipt','secondary'));
+function openModal(html){
+  if(!$('#modal').open)returnFocus=document.activeElement;
   $('#modal-body').innerHTML=html;
   if(!$('#modal').open)$('#modal').showModal();
-  $('#offer').hidden=true;
   $('#modal').scrollTop=0;
-  $('#modal-body button:not(:disabled)')?.focus({preventScroll:true});
+  $('#modal-body a, #modal-body button:not(:disabled)')?.focus({preventScroll:true});
 }
 function closeModal(){
   $('#modal').close();
   onAccept=null;
-  loginTarget='';
-  modalPage='';
   render();
   if(returnFocus?.isConnected) returnFocus.focus({preventScroll:true});
 }
-function authenticate(){
-  const destination=loginTarget;
-  state.signed=true;
-  if(!state.granted){
-    state.granted=true;
-    recordCredits(limits.starter,'Welcome credits');
-    receipt='3 starter credits added. '+(thread().draft?'Your draft is ready to send.':'Ready for your next message.');
-  }
-  save();
-  if($('#modal').open)closeModal();
-  if(destination)go(destination);
-  else {
-    if(current==='account')go('chat',true);
-    render();
-    openModal('onboard');
-  }
-}
 function newChat(){
   if(inPrivate()){leavePrivate(()=>newChat());return;}
-  receipt='';
   const last=thread();
   if(last.messages.length||last.draft||last.topic||last.post||last.search){
     const next=freshThread();
@@ -289,32 +258,24 @@ function leavePrivate(then){
 function handle(id){
   if(id==='menu'){showMenu(!document.body.classList.contains('menu'));return;}
   showMenu(false);
-  if(id==='close'||id==='skip'){closeModal();return;}
+  if(id==='close'){closeModal();return;}
   if(id==='confirm'&&onAccept){const done=onAccept; closeModal();done();return;}
-  if(id==='authenticate'){authenticate();return;}
-  if(id==='signup'||id==='checkout'){openModal(id);return;}
-  if(id==='login'){signIn();return;}
+  if(id==='limit'){showLimit();return;}
   if(id==='demo'){
-    openModal('demo',dialogContent('Explore this demo',
-      '<p>Try asking a specialist, running a service or hosting a private skill as River. This tab remembers your progress when you refresh.</p><p class="fine">All agents, replies and credits are simulated. No account, file or payment details leave this demo.</p>',
+    openModal(dialogContent('Explore this demo',
+      '<p>Your demo tasks and settings stay in this tab.</p><p class="fine">All agents, replies and credits are simulated. No account, file or payment details leave this demo.</p>',
       action('close','Continue exploring')+action('reset','Reset this demo','secondary')));
     return;
   }
-  if(id==='purchase'&&modalPage==='checkout'&&state.signed){
-    recordCredits(10,'Demo credit pack');
-    save();refreshPage();openModal('purchased');return;
-  }
-  if(id==='receipt'){closeModal();go('credits/'+state.ledger[0].id);return;}
   if(id==='new'){newChat();return;}
   if(id==='follow'){
     const last=thread().messages.at(-1);
     if(last.follow==='Start another task.')newChat();else fill(last.follow);
     return;
   }
-  if(id==='dismiss'){state.offerDismissed=true;save();render();$('#message').focus();return;}
   if(id==='incognito'){
     if(inPrivate()){leavePrivate(()=>{render();$('#message').focus();});return;}
-    receipt='';privateThread=freshThread();render();$('#chat').scrollTop=0;$('#message').focus({preventScroll:true});return;
+    privateThread=freshThread();render();$('#chat').scrollTop=0;$('#message').focus({preventScroll:true});return;
   }
   if(id==='back'){goBack();return;}
   if(id==='tasks'&&state.jobs.some(job=>jobNeedsOwner(job)||job.status==='Working')){go('tasks/inbox');return;}

@@ -26,35 +26,96 @@ test("the guest UI identifies sample work and links to real sign-in and settings
   }
 });
 
-test("questions, edits and reopens cannot spend more than one demo credit per accepted task", () => {
-  const app = new JSDOM("", { runScripts: "outside-only" });
-  const ctx = app.getInternalVMContext();
-  runInContext(`
-    const limits = {guest:8}, state = {signed:false,guestUsed:0}, workspace = {};
-    const charges = [];
-    const recordCredits = n => charges.push(n);
-    const waitingForReply = () => false, inPrivate = () => true;
-    const save = () => {}, render = () => {};
-  `, ctx);
-  runInContext(source("guest/billing.js"), ctx);
-  const task = { messages: [], quote: { guest:true, amount:1 } };
-  const accept = runInContext("acceptDelivery", ctx);
+function guestApp(t, previous) {
+  const dom = new JSDOM(source("landing.html"), {
+    url: "https://example.test/#chat", runScripts: "outside-only",
+  });
+  const { window } = dom;
+  t.after(() => window.close());
+  const { document } = window;
+  if (previous) window.sessionStorage.setItem("hivelane-guest-workspace-v12", JSON.stringify(previous));
+  window.matchMedia = () => ({ matches: false, addEventListener() {} });
+  window.HTMLElement.prototype.scrollIntoView = () => {};
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  document.body.replaceChildren(document.querySelector("#guest-workspace").content.cloneNode(true));
+  const context = dom.getInternalVMContext();
+  const run = code => runInContext(code, context);
+  const scripts = source("workspace/entry.js").match(/const scripts = (\[[^;]+\]);/)[1];
+  for (const name of JSON.parse(scripts)) run(source("guest/" + name + ".js"));
+  return { run, document };
+}
+
+test("Guest is the initial identity on every demo path, with no account switch", t => {
+  const { run, document } = guestApp(t);
+  const get = selector => document.querySelector(selector);
+  assert.equal(get("#account").textContent.trim(), "Guest");
+  assert.equal(get("#meter").textContent, "8 of 8 guest tasks left");
+  for (const path of ["account", "account/profile", "credits", "connect/both", "work/new",
+    "board/new", "network/member/code", "settings/sources", "network/availability",
+    "specialists/design/brief", "network/coordinate"]) {
+    run("go")(path);
+    assert.doesNotMatch(get("#view").textContent, /\bRiver\b|sample account|try as|continue as guest|starter credits|purchase/i);
+    assert.equal(get("#modal").open, false);
+    assert.equal(get("#account").textContent.trim(), "Guest");
+    assert.ok(!get("#view [data-action=login], #view [data-action=authenticate]"));
+  }
+  assert.equal(get("#coord-request button").textContent, "Ask their agents");
+  run("coordinateSubmit")(get("#coord-request"));
+  assert.ok(get(".coord-options"));
+  assert.equal(run("available()"), 8);
+  run("go")("account");
+  assert.ok(get('#view a[href="/sign-in#workspace"]'));
+  assert.ok(get('#view a[href="/sign-in?mode=register#workspace"]'));
+  assert.equal(run("'signed' in state || 'profile' in state"), false);
+});
+
+test("An old simulated login cannot change guest identity or balance", t => {
+  const { run, document } = guestApp(t, {
+    version: 1, signed: true, credits: 99, profile: { name: "River" }, threads: [{ id: "former" }],
+  });
+  assert.equal(run("available()"), 8);
+  assert.equal(run("state.credits"), 0);
+  assert.notEqual(run("thread().id"), "former");
+  assert.equal(document.querySelector("#account").textContent.trim(), "Guest");
+});
+
+test("Anonymous drafts survive the update and a full guest quota only offers real authentication", t => {
+  const { run, document } = guestApp(t, {
+    version: 1, signed: false, guestUsed: 8, selected: "draft",
+    threads: [{ id: "draft", messages: [], draft: "Remember me", topic: null }],
+  });
+  assert.equal(document.querySelector("#message").value, "Remember me");
+  assert.equal(document.querySelector("#meter-action").hidden, false);
+  document.querySelector("#meter-action").click();
+  assert.ok(document.querySelector("dialog[open]"));
+  assert.deepEqual([...document.querySelectorAll("#modal-body a")].map(a => a.getAttribute("href")),
+    ["/sign-in#workspace", "/sign-in?mode=register#workspace"]);
+  assert.equal(run("available()"), 0);
+  assert.equal(document.querySelector("#modal-body button"), null);
+});
+
+test("Clarifications, edits and reopens use at most one guest task per accepted delivery", t => {
+  const { run } = guestApp(t);
+  const task = run("thread()");
+  task.quote = run("serviceQuote()");
+  const accept = run("acceptDelivery");
   for (let i = 0; i < 5; i++) {
-    task.messages.push({ needsInput: true });
+    task.messages.push({ input: "Review the draft", needsInput: true });
     accept(task);
   }
-  assert.equal(runInContext("state.guestUsed", ctx), 0);
+  assert.equal(run("state.guestUsed"), 0);
   task.messages.push({ delivery: true }, { delivery: true });
   accept(task);
   task.completed = false;
   accept(task);
-  assert.equal(runInContext("state.guestUsed", ctx), 1);
-  runInContext("state.signed = true; state.credits = 2", ctx);
-  const paid = { messages: [{ delivery:true }], quote: { guest:false, amount:1 } };
-  accept(paid);
-  accept(paid);
-  assert.equal(runInContext("charges.join()", ctx), "-1");
-  app.window.close();
+  assert.equal(run("state.guestUsed"), 1);
+  run("state.guestUsed = limits.guest");
+  const other = { messages: [{ delivery: true }], quote: run("serviceQuote()") };
+  accept(other);
+  assert.equal(run("available()"), 0);
+  assert.equal(other.settled, undefined);
+  assert.equal(run("state.ledger.length"), 0);
 });
 
 for (const outcome of ["load", "error"]) {

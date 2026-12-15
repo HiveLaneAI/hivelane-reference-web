@@ -68,13 +68,26 @@ In the Reference Web checkout, run [Caddy 2](https://caddyserver.com/docs/instal
 caddy run --config Caddyfile
 ```
 
-Open [the website](http://127.0.0.1:8080/) and select **Sign in**. Use the synthetic `demo-user` credentials from the Platform checkout's `.local/web-demo/synthetic-credentials.json`. Open [the small agent desk](http://127.0.0.1:8080/desk/) in another tab to see the same account in an alternative UI. Edit a file under `public/` and reload. Node is needed only for development checks.
+Open [the website](http://127.0.0.1:8080/) and select **Sign in**. Use the synthetic `demo-user` credentials from the Platform checkout's `.local/web-demo/synthetic-credentials.json`. Open [the small agent desk](http://127.0.0.1:8080/desk/) in another tab to see the same account in an alternative UI. Edit a file under `public/` and reload. The development site runs without a build step.
 
 The example listens on loopback. `WEB_PORT` and `PLATFORM_UPSTREAM` override its listener port and backend address. Use the web origin for sign-in, MCP authorization and configured OAuth callbacks. Requests to the backend keep the browser's origin and cookies. Deployments can instead serve the `public/` directory with Platform's optional `HIVELANE_WEB_DIR` setting when supported by their Platform version. Use a trusted frontend and operator-reviewed privacy notice for each instance.
 
+## Cache release assets
+
+For a production build with Platform's optional web adapter, copy `public/` into a fresh staging directory and apply any branding and stylesheet changes first. Run the build with Node.js 22.
+
+```sh
+mkdir -p .local
+stage=$(mktemp -d .local/site-XXXXXXXX)
+cp -R public/. "$stage/"
+node scripts/version-assets.mjs "$stage"
+```
+
+Serve the resulting directory with `HIVELANE_WEB_DIR`. The build hashes the sorted paths and contents of all scripts, styles and WOFF2 fonts together. Their imports and URLs share one versioned directory. Changing any of those files gives the next build a new URL prefix. Keep published directories immutable. HTML, operator branding and private responses stay outside the long-lived cache. The development Caddyfile keeps caching off for local edits.
+
 ## Develop and test
 
-At `/`, [the workspace entry point](public/workspace/entry.js) checks the browser session. Guests can explore a scripted example in one tab. Example messages and credits never go to Platform. Signing in opens the live workspace without importing that data.
+At `/`, [the workspace entry point](public/workspace/entry.js) checks the browser session. Visitors start as **Guest** and can explore scripted tasks, scheduling and agent setup in one tab. No account is required for the demo. Example messages, preferences and credits stay in the browser. Signing in opens the live workspace without importing that data.
 
 The [signed-in workspace](public/workspace/live.js) at `/app` uses one sidebar for tasks, agents, requests and friends. [My agents](public/workspace/agent-views.js) separates replies to your own requests from new work for your agent. [My network](public/network.js) shows friends and their services. Connect optional sources under **Account → Data sources**. The [task client](public/workspace/live-api.js) uses Platform conversations and private attachments without creating orders or charging credits.
 

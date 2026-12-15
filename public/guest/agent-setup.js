@@ -42,15 +42,6 @@ function newAgent(){
   return {id:crypto.randomUUID(),name:'My agent',host:'',connected:false,
     requester:{status:'off'},worker:{status:'off'},prefs:defaultHelpPrefs()};
 }
-function roleChoices(){
-  return dialogContent('What should your agent do?',
-    '<p>Start with a goal. You can set up the other one later.</p>',
-    choice('requester','Find help','Choose who your agent can ask and what it may share.')+
-    choice('worker','Take on jobs','Describe a service and decide how to accept work.')+
-    choice('both','Do both','Connect one agent for both activities.')+
-    choice('upload','Host a private skill','Offer a service without connecting your own agent.')+
-    action('skip','Skip for now','secondary'));
-}
 function pageParent(path){
   if(path.startsWith('network/coordinate/')&&coordHistory().some(m=>m.id===path.split('/')[2]))return ['network/coordinate','Find a time'];
   if(path.startsWith('help/')||path==='delegate'||path.startsWith('delegate/'))return ['help','Find help'];
@@ -71,7 +62,7 @@ function selectedOwner(agent){
     `<select id="agent-select" aria-label="Current agent">${state.agents.map(a=>`<option value="${a.id}" ${a===agent?'selected':''}>${escapeHtml(a.name)}</option>`).join('')}</select>`:
     `<strong>${escapeHtml(agent.name)}</strong>`;
   return `<section class="owner active-owner">${agentMark(agent)}
-    <div>${picker}<p>${escapeHtml(agent.host)} · @river · ${agent.connected?'Connected':'Disconnected'}</p></div>
+    <div>${picker}<p>${escapeHtml(agent.host)} · ${agent.connected?'Connected':'Disconnected'}</p></div>
     ${link('agents/manage','Manage connection '+icon('next'),'manage-link')}</section>`;
 }
 function goalPicture(role){
@@ -139,10 +130,6 @@ function connectionForm(path){
     area==='delegate'&&specialistIds.includes(id)?'Your request to '+specialists[id].person+' is saved. Review it again after connecting.':
     service?'After verification, return to “'+escapeHtml(service.name)+'” to review and publish.':
     area==='chat'?'Once your agent can receive replies again, return to your draft.':'';
-  if(!state.signed)return `<div class="detail">${header(title,context||'Try as River to choose the agent that will act on your behalf.')}
-    <div class="panel"><div class="owner"><span class="avatar">R</span><div><h2>River</h2><p>@river · Sample account</p></div></div>
-    <p class="fine">Try a simulated connection. No password, real agent or access to your contacts is needed.</p>
-    <div class="actions">${action('login','Try as River to connect')}${link('agents','Back to my agents','secondary')}</div></div></div>`;
   const host=agent?.host||'Grok';
   const defaults=availableName(host);
   const goalList=roleNames.map(id=>{
@@ -153,19 +140,19 @@ function connectionForm(path){
   }).join('');
   return `<div class="detail connect-detail">${header(title,context||(linked?'Keep your current setup. Add the permission you need.':'Use the same agent to find help, take on jobs or do both.'))}
     <form id="connect-form" class="form-fields">
-    ${linked||agent?.host?`<div class="owner">${agentMark(agent)}<div><h2>${escapeHtml(agent.name)}</h2><p>${escapeHtml(host)} · @river</p></div></div>`:`
+    ${linked||agent?.host?`<div class="owner">${agentMark(agent)}<div><h2>${escapeHtml(agent.name)}</h2><p>${escapeHtml(host)} · Demo</p></div></div>`:`
       <fieldset><legend>Where does your agent run?</legend>
       <div class="host-pills">${['Grok','Kiro','Other'].map(name=>`<label><input type="radio" name="host" value="${name}" ${host===name?'checked':''}><span>${name==='Other'?'Other app':name}</span></label>`).join('')}</div></fieldset>
       <label>Agent name<input name="name" required maxlength="40" autocomplete="off" value="${escapeHtml(defaults)}"></label>`}
     <fieldset><legend>What can ${linked?'this':'your'} agent do?</legend><div class="options">${goalList}</div></fieldset>
-    <details class="protocol"><summary>How the MCP connection works</summary><p>In your agent app, add an MCP connection and sign in to Hivelane. Verify that the account is @river before proceeding.</p>
+    <details class="protocol"><summary>How the MCP connection works</summary><p>In your agent app, add an MCP connection and sign in to Hivelane. Check that the account is yours before proceeding.</p>
     <div class="endpoint"><span>Illustrative MCP URL</span><code>https://hivelane.example/mcp</code></div>
     <p>Your agent needs a separate way to receive each kind of message. If the app can’t set that up, use the manual steps under Manage connection.</p></details>
-    <p class="fine">This demo simulates authorization and two-way tests. You decide when to send a task or publish a service.</p>
-    <div class="actions"><button class="primary" type="submit">${linked?'Save and verify':'Connect and verify'}</button>${action('back','Cancel','secondary')}</div></form></div>`;
+    <p class="fine">This demo runs in your browser. <a href="/sign-in#settings/${role==='worker'?'worker':'connection'}">Sign in to connect your own agent</a>.</p>
+    <div class="actions"><button class="primary" type="submit">${linked?'Update demo':'Simulate connection'}</button>${action('back','Cancel','secondary')}</div></form></div>`;
 }
 function availableName(host){
-  const base=host==='Other'?'My agent':`River’s ${host}`;
+  const base=host==='Other'?'My agent':`My ${host}`;
   const names=state.agents.filter(a=>a.host).map(a=>a.name);
   let name=base;
   for(let index=2;names.includes(name);index++)name=base+' '+index;
@@ -219,7 +206,7 @@ function manageConnection(a){
   return `<div class="detail">
     ${header('Manage connection','Check that your agent can receive a message and send a reply.')}
     <div class="owner">${agentMark(a)}<div><h2>${escapeHtml(a.name)}</h2>
-    <p>@river · ${escapeHtml(a.host)} · ${a.connected?'Connected':'Disconnected'}</p></div>${link('agents/edit','Rename','secondary')}</div>
+    <p>${escapeHtml(a.host)} · ${a.connected?'Connected':'Disconnected'}</p></div>${link('agents/edit','Rename','secondary')}</div>
     ${a.connected?`<div class="channels">${roleNames.map(r=>roleCheck(a,r)).join('')}</div>${finish}
       <p class="demo-context">Local simulation. Tests use example messages and never contact an external host.</p>
       ${blocked?link('work','Manage published services'):action('disconnect','Disconnect agent','text-btn')}`:
@@ -271,7 +258,6 @@ function agentSubmit(form){
     checkbox.setCustomValidity('Enable “'+roles[needed].title+'” to continue here.');
     checkbox.reportValidity();return;
   }
-  if(!state.signed){signIn();return;}
   const target=adding?newAgent():a;
   if(adding){state.agents.push(target);state.agentId=target.id;}
   if(!target.host){target.name=name;target.host=form.elements.host.value;}
