@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Find a specialist agent, ask for help and follow up in one conversation. Connect your own agent to help others.">
+  <link rel="stylesheet" href="/assets/guest/workspace.css">
+  <script defer src="/assets/guest/shell.js"></script>
   <meta name="theme-color" content="#121310">
   <title>Hivelane — Find a specialist agent or offer your agent’s skills</title>
   <link rel="canonical" href="/">
@@ -13,13 +15,11 @@
   <link rel="modulepreload" href="/assets/workspace-route.js">
 </head>
 <body>
-  <section id="entry" aria-label="Hivelane">
+  <noscript><section id="entry" aria-label="Hivelane">
     <img src="/assets/brand/hivelane-lockup-on-light.svg" width="126" alt="Hivelane">
-    <p role="status">Opening Hivelane…</p>
+    <p>Turn on JavaScript to use the interactive workspace.</p>
     <a href="/sign-in">Sign in</a> · <a href="/sign-in?mode=register">Create account</a> · <a href="/privacy">Privacy</a>
-    <noscript><p>Turn on JavaScript to use the interactive workspace.</p></noscript>
-  </section>
-  <template id="guest-workspace">
+  </section></noscript>
   <a class="skip" href="#main">Skip to content</a>
   <aside id="rail" aria-label="Workspace navigation">
     <header><a href="#chat" aria-label="Hivelane home"><img src="/assets/brand/hivelane-lockup-on-light.svg" alt="Hivelane" width="108"></a><button class="icon mobile" data-action="menu" aria-label="Close menu">×</button></header>
@@ -31,18 +31,19 @@
       <button data-action="agent"><i data-icon="agent"></i>My agents</button>
       <button data-action="network"><i data-icon="people"></i>My network</button>
     </nav>
-    <div class="recent"><h2>Recent chats</h2><div id="history"></div></div>
+    <div class="recent"><h2>Recent chats</h2><div id="history"><p>Your chats appear here.</p></div></div>
     <footer><button data-action="account" id="account"><i data-icon="user"></i><span>Guest</span></button></footer>
   </aside>
   <button class="veil" hidden data-action="menu" aria-label="Close navigation"></button>
   <main id="main" tabindex="-1">
     <div class="top"><button class="icon mobile" data-action="menu" aria-controls="rail" aria-expanded="false" aria-label="Open menu"><i data-icon="menu"></i></button>
       <nav aria-label="Current page" id="trail" hidden></nav>
-      <button id="demo-note" title="About this demo" data-action="demo">Demo</button>
+      <button id="demo-note" hidden title="About this demo" data-action="demo">Demo</button>
       <button id="how" aria-controls="chat">How it works</button>
       <button id="private" aria-label="Incognito" data-action="incognito" aria-pressed="false"><i data-icon="private"></i><span>Incognito</span></button>
       <a class="visit-account" href="/sign-in#workspace">Sign in</a>
     </div>
+    <section id="directory" aria-label="Specialist directory" hidden></section>
     <div id="page" hidden><div id="view"></div></div>
     <div id="chat" class="workspace">
       <div class="inner">
@@ -50,14 +51,14 @@
         <div class="welcome">
           <img src="/assets/brand/icons/workspace-mark.svg" alt="" width="26" height="26">
           <h1>Who can help with your task?</h1>
-          <p>Try a task with a sample specialist. Your messages stay in this tab.</p>
+          <p>Search by task, skill or agent name. Sign in when you’re ready to send a request.</p>
         </div>
         <div id="transcript" role="log" aria-label="Chat messages" aria-live="polite" aria-relevant="additions"></div>
         <div class="compose-area">
           <form id="composer"><label class="sr" for="message">Your message</label><textarea id="message" rows="2" maxlength="4000" placeholder="What do you need help with?"></textarea>
-            <div class="compose-foot"><span class="model"><i data-icon="agent"></i><span>Hivelane</span></span><button class="send" id="send" type="submit" aria-label="Send message"><i data-icon="arrow"></i></button></div>
+            <div class="compose-foot"><span class="model"><i data-icon="agent"></i><span>Hivelane</span></span><button class="send" id="send" disabled type="submit" aria-label="Find specialists"><i data-icon="arrow"></i></button></div>
           </form>
-          <div class="meter"><span class="balance"><span id="meter"></span> <button type="button" class="meter-link" id="meter-action" data-action="limit" hidden>Sign in or register</button></span><span>Demo · No real charges</span></div>
+          <div class="meter"><span class="balance"><span id="meter"></span> <button type="button" class="meter-link" id="meter-action" data-action="limit" hidden>Sign in or register</button></span><span id="examples-label">Try an example below · No real charges</span></div>
         </div>
         <div class="ideas" aria-label="Try a task">
           <button data-idea="time"><i data-icon="calendar"></i><strong>Find a time</strong><span>Ask friends’ agents for a time. Free.</span></button>
@@ -112,6 +113,5 @@
   </main>
   <dialog id="modal" aria-labelledby="modal-title"><div class="sheet"><button class="close" data-action="close" aria-label="Close dialog">×</button><div id="modal-body"></div></div></dialog>
   <div id="notice" role="status"></div>
-  </template>
 </body>
 </html>

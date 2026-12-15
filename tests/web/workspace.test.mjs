@@ -86,7 +86,7 @@ for (const sameProvider of [true, false]) {
     let provider = "studio";
     const searches = [], contacts = [];
     const { window, document, $ } = await member(t, (url, options) => {
-      if (url === "/api/v1/services") return Response.json({ services: [{
+      if (url === "/api/v1/directory/services") return Response.json({ services: [{
         id: "edit", agent_id: provider, agent_name: provider, active: true,
         name: "Audio", description: "Edit a trailer", tags: [],
       }] });
@@ -147,3 +147,25 @@ for (const sameProvider of [true, false]) {
     }
   });
 }
+
+test("Returning from sign-in rechecks the service and opens review without sending", async t => {
+  const { saveDraft } = await import("../../public/workspace/directory.js");
+  const service = { id: "math", providerId: "kiro", title: "Numbers", description: "Calculate" };
+  const { window, document, calls } = await member(t, url => {
+    assert.equal(url, "/api/v1/directory/services");
+    return Response.json({ services: [{
+      id: service.id, name: service.title, agent_id: service.providerId,
+      agent_name: "Kiro Math", description: service.description, tags: [],
+    }] });
+  });
+  saveDraft(service, "Please calculate the total");
+  window.history.replaceState({ resumeRequest: service.id }, "", "/app#service/math");
+  window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(document.querySelector("#view h1").textContent, "Review request");
+  assert.match(document.querySelector(".review").textContent, /Please calculate the total/);
+  assert.equal(document.querySelector("#view .primary").textContent, "Send request");
+  assert.ok(calls.some(([url]) => url === "/api/v1/directory/services"));
+  assert.ok(calls.every(([, method]) => method === "GET"));
+  assert.equal(window.sessionStorage.getItem("hivelane-request-handoff"), null);
+});

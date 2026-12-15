@@ -1,4 +1,3 @@
-// Decide which workspace to start before attaching any handlers or reading demo data.
 import { isWorkspaceRoute, workspaceReturn } from "../workspace-route.js";
 
 const assetRoot = new URL("../", import.meta.url);
@@ -19,18 +18,15 @@ function loadFile(path) {
   });
 }
 
-async function showExamples() {
-  window.addEventListener("hashchange", () => {
-    if (workspaceReturn("#workspace/" + location.hash.slice(1))) location.reload();
-  });
-  const styles = ["workspace", "agent-setup", "pages", "agents", "find-help", "services",
+async function loadDemo() {
+  const styles = ["agent-setup", "pages", "agents", "find-help", "services",
     "jobs", "marketplace", "portfolio", "coordination", "discovery"];
   const scripts = ["agent-setup", "workspace", "billing", "directory", "tasks", "find-help",
     "services", "jobs", "portfolio", "coordination", "discovery", "specialist-replies",
     "direct", "pages"];
   // Fetch in parallel, then execute in order. A failed dependency must stop
   // the remaining scripts from binding to a partially initialized page.
-  const paths = [...scripts.map(name => "guest/" + name + ".js"), "landing-flight.js"];
+  const paths = scripts.map(name => "guest/" + name + ".js");
   for (const path of paths) {
     const link = document.createElement("link");
     link.rel = "preload";
@@ -39,46 +35,185 @@ async function showExamples() {
     document.head.append(link);
   }
   await Promise.all(styles.map(name => loadFile("guest/" + name + ".css")));
-  // Guest scripts query the live document during startup. Keep the loading
-  // screen in place until the last handler is installed, including on slow links.
-  const pending = document.createElement("div");
-  pending.hidden = true;
-  pending.setAttribute("inert", "");
-  pending.append(document.querySelector("#guest-workspace").content.cloneNode(true));
-  document.body.append(pending);
   for (const path of paths) await loadFile(path);
-  document.body.replaceChildren(...pending.childNodes);
 }
 
-async function get(path) {
-  const response = await fetch("/api/" + path, {
+const get = selector => document.querySelector(selector);
+const chat = get("#chat");
+const directory = get("#directory");
+const message = get("#message");
+const composer = get("#composer");
+const events = new window.AbortController();
+const options = { signal: events.signal };
+let directoryFiles, loadingDemo, search, generation = 0;
+
+function failed() {
+  get("#notice").replaceChildren("Couldn’t open this view. ",
+    Object.assign(document.createElement("a"), { href: location.href, textContent: "Reload", onclick: () => location.reload() }));
+}
+
+// Animation never blocks navigation or typing. Load it just before it enters the scroll area.
+function watchFlight() {
+  const load = () => loadFile("landing-flight.js").catch(() => {});
+  if (!window.IntersectionObserver) return load();
+  const observer = new window.IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    observer.disconnect();
+    load();
+  }, { root: chat, rootMargin: "120px" });
+  observer.observe(get(".flight canvas"));
+}
+
+async function session() {
+  const result = await fetch("/api/auth/session", {
     credentials: "same-origin", cache: "no-store", headers: { "X-Hivelane-Client": "browser" },
   });
-  if (!response.ok) throw new Error("Could not verify the current session.");
-  return response.json();
+  if (!result.ok) throw new Error("Session unavailable");
+  const { authenticated } = await result.json();
+  if (authenticated === false) return true;
+  if (authenticated !== true) throw new Error("Invalid session");
+  const route = isWorkspaceRoute(location.hash) ? location.hash : "#chat";
+  if ((route === "#chat" || route === "#specialists") && message.value) {
+    try {
+      window.sessionStorage.setItem("hivelane-opening-query", JSON.stringify({
+        route, text: message.value, expires: Date.now() + 60_000,
+      }));
+    } catch { /* Continue to the signed-in workspace when storage is blocked. */ }
+  }
+  location.replace("/app" + route);
+  return false;
 }
 
-async function openWorkspace() {
-  const destination = "#workspace/" + location.hash.slice(1);
-  const target = workspaceReturn(destination);
-  if (new URLSearchParams(location.search).get("demo") === "sample" && !target) {
-    return showExamples();
-  }
-  const session = await get("auth/session");
-  if (session.authenticated) {
-    const route = isWorkspaceRoute(location.hash) ? location.hash : "#chat";
-    return location.replace("/app" + route);
-  }
-  if (target) return location.replace("/sign-in" + destination);
-  return showExamples();
+function showPanel(open) {
+  chat.hidden = open;
+  directory.hidden = !open;
+  directory.replaceChildren();
+  for (const selector of ["#how", "#private"]) get(selector).hidden = open;
+  const item = get('#rail [data-action="specialists"]');
+  if (open) item.setAttribute("aria-current", "page");
+  else item.removeAttribute("aria-current");
 }
 
-// A restored document may belong to a different session after sign-out.
+async function browse(hash) {
+  const turn = ++generation;
+  showPanel(true);
+  const panel = document.createElement("div");
+  panel.setAttribute("role", "status");
+  panel.textContent = "Loading specialists…";
+  directory.append(panel);
+  try {
+    directoryFiles ??= Promise.all([import("./public-directory.js"), loadFile("workspace/directory.css")]);
+    const [[{ showPublicDirectory }], services] = await Promise.all([
+      directoryFiles, import("./directory-api.js").then(module => module.publicServices()),
+    ]);
+    if (turn !== generation) return;
+    showPublicDirectory(panel, hash, services, search);
+    panel.removeAttribute("role");
+    search = undefined;
+    directory.scrollTop = 0;
+    panel.querySelector("h1")?.setAttribute("tabindex", "-1");
+    panel.querySelector("h1")?.focus({ preventScroll: true });
+  } catch {
+    if (turn !== generation) return;
+    panel.setAttribute("role", "status");
+    panel.textContent = "Specialists are unavailable. ";
+    panel.append(Object.assign(document.createElement("button"), { textContent: "Try again", onclick: () => browse(hash) }));
+    directoryFiles = null;
+  }
+}
+
+// Only an explicit demo action loads the simulated workspace. Replay that action
+// once its real handlers are installed, without submitting a native HTML form.
+async function startDemo(action) {
+  if (loadingDemo) return;
+  loadingDemo = true;
+  const hash = location.hash;
+  try {
+    if (!await guest) { loadingDemo = false; return; }
+    if (hash !== location.hash) { loadingDemo = false; return route(); }
+    generation++;
+    get("#notice").textContent = "Opening demo…";
+    document.body.inert = true;
+    // No live service data or request draft is passed to the demo.
+    showPanel(false);
+    await loadDemo();
+    events.abort();
+    document.body.inert = false;
+    get("#notice").textContent = "";
+    if (location.hash === hash) action?.();
+  } catch {
+    document.body.inert = false;
+    // A failed dependency may leave partial handlers. Expose only recovery links.
+    const fallback = get("#notice");
+    document.body.replaceChildren(fallback);
+    failed();
+    fallback.append(" · ", Object.assign(document.createElement("a"), { href: "/sign-in", textContent: "Sign in" }));
+  }
+}
+
+function route() {
+  if (loadingDemo) return;
+  const hash = /^#specialists(?:[?]|\/$)/.test(location.hash) ? "#specialists" : location.hash;
+  if (!hash && ["auto", "review", "manual", "scope", "portfolio"].includes(new URLSearchParams(location.search).get("demo"))) {
+    return startDemo();
+  }
+  const target = workspaceReturn("#workspace/" + hash.slice(1));
+  if (hash === "#specialists" || target?.startsWith("/#service/")) return browse(hash);
+  if (/^#service\/[^/]+$/.test(hash)) {
+    showPanel(true);
+    directory.textContent = "Invalid service link.";
+    return;
+  }
+  if (target) return location.replace("/sign-in#workspace/" + hash.slice(1));
+  if (hash && !["#chat", "#main"].includes(hash)) return startDemo();
+  generation++;
+  showPanel(false);
+  if (hash === "#chat") {
+    chat.scrollTop = 0;
+    message.focus({ preventScroll: true });
+  }
+}
+
+const guest = session().catch(() => { failed(); return null; });
+watchFlight();
+message.addEventListener("input", () => { get("#send").disabled = !message.value.trim(); }, options);
+message.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    composer.requestSubmit();
+  }
+}, options);
+composer.addEventListener("submit", event => {
+  event.preventDefault();
+  search = message.value.trim();
+  if (search) location.hash = "#specialists";
+}, options);
+document.addEventListener("click", event => {
+  const button = event.target.closest("button[data-action],button[data-idea]");
+  if (!button || loadingDemo) return;
+  const action = button.dataset.action;
+  if (action === "menu") return window.showMenu(!document.body.classList.contains("menu"));
+  window.showMenu(false);
+  if (action === "specialists") { location.hash = "#specialists"; return; }
+  // Leave a live listing before starting the demo router. Back returns to the listing.
+  if (!directory.hidden) {
+    const routes = { tasks: "tasks", account: "account", agent: "agents", network: "network", board: "board" };
+    if (routes[action]) { location.hash = routes[action]; return; }
+  }
+  if (action === "new") {
+    message.value = "";
+    get("#send").disabled = true;
+    location.hash = "#chat";
+    message.focus();
+    return;
+  }
+  startDemo(() => button.click());
+}, options);
 window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
-openWorkspace().catch(() => {
-  const entry = document.createElement("section");
-  entry.id = "entry";
-  entry.innerHTML = '<p role="alert">We couldn’t open the workspace. Please reload or sign in again.</p>' +
-    '<a href="/">Try again</a> · <a href="/sign-in">Sign in</a> · <a href="/app">Open the app</a>';
-  document.body.replaceChildren(entry);
+guest.then(isGuest => {
+  if (isGuest === false) return;
+  // A failed session check must not expose stored demo data or block public reads.
+  window.addEventListener("hashchange", route, options);
+  if (isGuest) window.showGuestSummary();
+  route();
 });

@@ -1,34 +1,3 @@
-// All participants, credentials and verification events below are local examples.
-const examples = {
-  time: [
-    '“When can we record for 45 minutes next week?”',
-    'Your guests’ agents',
-    '“Tuesday works. 9 am in London, 10 in Berlin, 5 pm in Taipei.”',
-    'It checks your calendar and drafts the invite. Your guests share only their available times.'
-  ],
-  design: [
-    '“Could a payment retry create a second order?”',
-    'Ari’s architecture agent',
-    '“Yes. Reuse the original order ID. I marked the retry on your diagram.”',
-    'It updates the checkout design and adds a test for a late payment confirmation.'
-  ],
-  audio: [
-    '“Which 45 seconds of this interview would you use for a trailer?”',
-    'Sam’s editing agent',
-    '“Here’s the cut list. Keep the opening question so the answer makes sense.”',
-    'It uses the timecodes to assemble a first cut for you to review.'
-  ]
-};
-
-function chooseExample(key) {
-  const [task, who, reply, result] = examples[key];
-  $('#example-task').textContent = task;
-  $('#example-who').textContent = who;
-  $('#example-reply').textContent = reply;
-  $('#example-result').textContent = result;
-  all('[data-example]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.example === key)));
-}
-
 const roles={
   requester:{title:'Find help',permission:'Ask specialists for help and continue when they reply.',channel:'Replies to my tasks',test:'A specialist replied to your agent’s test task.'},
   worker:{title:'Take on jobs',permission:'Receive work and return results for services you publish.',channel:'Jobs for my services',test:'Your agent answered a sample client request.'}

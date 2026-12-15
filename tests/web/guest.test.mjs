@@ -9,8 +9,8 @@ const source = name => readFileSync(new URL(name, assets), "utf8");
 
 test("the guest UI identifies sample work and links to real sign-in and settings", () => {
   const doc = new JSDOM(source("landing.html")).window.document;
-  const guest = doc.querySelector("#guest-workspace").content;
-  assert.match(guest.querySelector(".welcome").textContent, /sample specialist/);
+  const guest = doc;
+  assert.match(guest.querySelector(".welcome").textContent, /Sign in when you’re ready to send/);
   assert.match(guest.querySelector(".meter").textContent, /No real charges/);
   assert.ok(guest.querySelector('a[href="/sign-in#workspace"]'));
   assert.ok(guest.querySelector('a[href="/sign-in?mode=register#workspace"]'));
@@ -38,10 +38,10 @@ function guestApp(t, previous) {
   window.HTMLElement.prototype.scrollIntoView = () => {};
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
-  document.body.replaceChildren(document.querySelector("#guest-workspace").content.cloneNode(true));
   const context = dom.getInternalVMContext();
   const run = code => runInContext(code, context);
   const scripts = source("workspace/entry.js").match(/const scripts = (\[[^;]+\]);/)[1];
+  run(source("guest/shell.js"));
   for (const name of JSON.parse(scripts)) run(source("guest/" + name + ".js"));
   return { run, document };
 }
@@ -119,8 +119,8 @@ test("Clarifications, edits and reopens use at most one guest task per accepted 
 });
 
 for (const outcome of ["load", "error"]) {
-  test("Guest controls stay unavailable until startup finishes: " + outcome, async t => {
-    const dom = new JSDOM(source("landing.html"), { url: "https://example.test/#chat" });
+  test("Home is interactive before demo modules or the bee load: " + outcome, async t => {
+    const dom = new JSDOM(source("landing.html"), { url: "https://example.test/?demo=sample", runScripts: "outside-only" });
     const { window } = dom;
     const { document } = window;
     t.after(() => window.close());
@@ -129,7 +129,19 @@ for (const outcome of ["load", "error"]) {
       Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
       t.after(() => old ? Object.defineProperty(globalThis, key, old) : Reflect.deleteProperty(globalThis, key));
     }
-    t.mock.method(globalThis, "fetch", async () => Response.json({ authenticated: false }));
+    window.matchMedia = () => ({ matches: false, addEventListener() {} });
+    runInContext(source("guest/shell.js"), dom.getInternalVMContext());
+    const session = Promise.withResolvers();
+    const fetch = t.mock.method(globalThis, "fetch", async url => {
+      assert.equal(url, "/api/auth/session");
+      return session.promise;
+    });
+    let visible;
+    window.IntersectionObserver = class {
+      constructor(callback) { visible = callback; }
+      observe(target) { assert.equal(target, document.querySelector(".flight canvas")); }
+      disconnect() {}
+    };
     const scripts = [];
     const append = document.head.append.bind(document.head);
     document.head.append = tag => {
@@ -137,33 +149,39 @@ for (const outcome of ["load", "error"]) {
       if (tag.tagName === "SCRIPT") scripts.push(tag);
       else if (tag.rel === "stylesheet") tag.onload();
     };
+    const next = () => new Promise(resolve => setImmediate(resolve));
     await import("../../public/workspace/entry.js?" + outcome);
-    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fetch.mock.callCount(), 1);
+    const input = document.querySelector("#message");
+    assert.equal(input.closest("[inert],[hidden]"), null);
+    input.value = "A task typed on a slow network";
+    input.dispatchEvent(new window.Event("input"));
+    assert.equal(document.querySelector("#send").disabled, false);
+    session.resolve(Response.json({ authenticated: false }));
+    await next();
+    assert.equal(scripts.length, 0);
+    assert.equal(document.querySelectorAll('link[href*="/guest/"]').length, 1);
+    visible([{ isIntersecting: true }]);
     assert.equal(scripts.length, 1);
-    const tasks = document.querySelector('#rail [data-action="tasks"]');
-    assert.ok(tasks.closest("[inert]"), "My tasks must not be interactive yet");
-    assert.ok(document.querySelector("#entry [role=status]"));
+    assert.match(scripts.shift().src, /landing-flight.js$/);
+    document.querySelector("[data-idea=design]").click();
+    await next();
+    assert.equal(scripts.length, 1);
+    const paths = document.querySelectorAll('link[rel="preload"][as="script"]');
+    assert.ok(paths.length > 1);
     if (outcome === "load") {
-      // Finish every dependency except the final script.
-      const paths = document.querySelectorAll('link[rel="preload"][as="script"]');
-      assert.ok(paths.length > 1);
-      for (let i = 0; i < paths.length - 1; i++) {
-        assert.equal(scripts[i].src, paths[i].href);
+      for (const [i, link] of Array.from(paths).entries()) {
+        assert.equal(scripts[i].src, link.href);
         scripts[i].onload();
-        await Promise.resolve();
-        assert.ok(tasks.closest("[inert]"));
+        await next();
       }
-    }
-    scripts.at(-1).dispatchEvent(new window.Event(outcome));
-    await new Promise(resolve => setImmediate(resolve));
-    if (outcome === "load") {
-      assert.equal(document.querySelector("#entry"), null);
-      assert.ok(tasks.isConnected && !tasks.closest("[hidden], [inert]"));
+      assert.equal(document.body.inert, false);
+      assert.equal(input.value, "A task typed on a slow network");
     } else {
-      assert.equal(scripts.length, 1, "Do not run scripts after a failed dependency");
-      assert.ok(document.querySelector('#entry [role="alert"]'));
-      assert.equal(document.querySelector("#rail"), null);
-      assert.ok(document.querySelector('#entry a[href="/sign-in"]'));
+      scripts[0].dispatchEvent(new window.Event("error"));
+      await next();
+      assert.equal(scripts.length, 1, "Do not load scripts after a failed dependency");
+      assert.ok(document.querySelector('#notice a[href="/sign-in"]'));
     }
   });
 }
@@ -183,4 +201,63 @@ test("the homepage discovers all modules needed for the session check in one rou
   }
   assert.ok(!declared.has("/assets/network.js"));
   assert.ok(!declared.has("/assets/member-profile.js"));
+});
+
+test("A home search loads real listings on demand and never sends the search or starts the demo", async t => {
+  const dom = new JSDOM(source("landing.html"), {
+    url: "https://example.test/", runScripts: "outside-only",
+  });
+  const { window } = dom;
+  const { document } = window;
+  t.after(() => window.close());
+  for (const key of ["window", "document", "location"]) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+    t.after(() => old ? Object.defineProperty(globalThis, key, old) : Reflect.deleteProperty(globalThis, key));
+  }
+  window.IntersectionObserver = class { observe() {} };
+  window.matchMedia = () => ({ matches: false, addEventListener() {} });
+  runInContext(source("guest/shell.js"), dom.getInternalVMContext());
+  const calls = [];
+  let offline = true;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push(url);
+    assert.equal(init.body, undefined);
+    if (url === "/api/auth/session") return Response.json({ authenticated: false });
+    assert.equal(url, "/api/v1/directory/services");
+    assert.equal(init.method, "GET");
+    if (offline) return new Response("", { status: 503 });
+    return Response.json({ services: ["Kiro Math", "Studio"].map((name, i) =>
+      ({ id: String(i), name, agent_id: "agent" + i, agent_name: name, description: "", tags: [] })) });
+  });
+  const append = document.head.append.bind(document.head);
+  document.head.append = tag => {
+    append(tag);
+    if (tag.rel === "stylesheet") tag.onload();
+  };
+  const waitFor = async selector => {
+    for (let i = 0; i < 100 && !document.querySelector(selector); i++) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.ok(document.querySelector(selector), selector);
+    return document.querySelector(selector);
+  };
+  await import("../../public/workspace/entry.js?directory");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["/api/auth/session"]);
+  document.querySelector("#message").value = "Kiro";
+  document.querySelector("#composer").requestSubmit();
+  const retry = await waitFor("#directory button");
+  assert.equal(retry.textContent, "Try again");
+  assert.equal(window.location.hash, "#specialists");
+  assert.equal(document.querySelector(".service-card"), null);
+  offline = false;
+  retry.click();
+  const card = await waitFor("#directory .service-card");
+  assert.equal(card.hash, "#service/0");
+  assert.equal(document.querySelectorAll(".service-card").length, 1);
+  card.click();
+  await waitFor("#directory .detail");
+  assert.deepEqual(calls, ["/api/auth/session", ...Array(3).fill("/api/v1/directory/services")]);
+  assert.equal(document.querySelector('script[src$="/pages.js"],script[src$="/landing-flight.js"]'), null);
 });

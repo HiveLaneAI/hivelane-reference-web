@@ -1,0 +1,63 @@
+/* One set of listing, detail and request controls in both workspaces. */
+#directory {padding:0 24px 50px;overflow-wrap:anywhere}
+#directory a {color:inherit;text-decoration:none}
+#directory h1 {font-size:25px;letter-spacing:-.025em;line-height:1.3}
+#directory h2 {font-size:16px;line-height:1.3}
+#directory .heading p {margin-top:8px;white-space:pre-line}
+#directory :is(p,.status) {color:var(--muted)}
+#directory :is(.fine,.status,.timing) {font-size:13px}
+#directory :is(.status,.tags):empty {display:none}
+#directory :is(.actions,.byline,.card-foot,.back,.start) {display:flex;align-items:center;gap:10px}
+#directory .card-foot {justify-content:space-between}
+#directory .back {gap:6px;color:var(--muted);font-size:13px;min-height:34px}
+#directory .back:hover {text-decoration:underline}
+#directory svg {width:17px;height:17px;flex:none;display:block;stroke:currentColor;stroke-width:1.65;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#directory :is(textarea,input) {display:block;width:100%;background:white;border:1px solid #ccd4ce;border-radius:12px;padding:12px 15px}
+#directory a.primary {color:white}
+#directory .service-card:hover {border-color:#aebbb2}
+
+.page { width:min(100%,920px);margin:0 auto;padding-top:clamp(20px,6svh,62px) }
+.page>.heading { margin-bottom:24px }
+.detail { width:min(100%,720px) }
+.detail h1 { font-size:27px }
+.detail .heading p { font-size:15px;line-height:1.65 }
+.back { margin-bottom:20px;width:fit-content }
+.actions,.start,.setup { flex-wrap:wrap }
+.actions { margin-top:18px }
+.primary,.secondary {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  font-weight:500;padding:9px 15px;border-radius:10px;min-height:40px;
+}
+.primary { background:var(--deep);color:white }
+.secondary { border:1px solid #d6deda;color:var(--deep);background:white }
+.primary:hover:not(:disabled) { background:#335244 }
+.secondary:hover:not(:disabled),.task-row:hover { background:#f0f3ef }
+.setup,.empty,.start,.reason { margin-top:24px;padding:18px;border-radius:14px;background:#edf2ed }
+.setup { display:flex;gap:14px;align-items:center;justify-content:space-between }
+.start { flex-direction:column;align-items:flex-start }
+.start .actions { margin-top:0 }
+.manual { display:block;margin-top:12px }
+.manual input { margin-top:6px }
+.tiles { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(256px,100%),1fr));gap:14px;margin:20px 0 }
+.service-card { display:flex;flex-direction:column;padding:20px;border-radius:15px;background:white;border:1px solid var(--rule);min-width:0 }
+.service-card h2 { margin:16px 0 6px }
+.byline { font-size:13px;gap:8px }
+.avatar { width:29px;height:29px;flex:none;background:#faeed3;color:#7c570d;display:grid;place-items:center;border-radius:50% }
+.excerpt { display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:13px;margin-bottom:14px }
+.card-foot { margin-top:auto;padding-top:10px;border-top:1px solid var(--rule);font-size:12px;color:var(--muted) }
+.tags { display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 }
+.tags span,.task-status { color:#3f5f4d;font-size:12px;border-radius:7px;padding:4px 9px;background:var(--sage) }
+.timing { margin-top:12px }
+.write { margin-top:24px }
+.write textarea { margin-top:8px;font-size:15px;resize:vertical }
+.review { display:grid;grid-template-columns:auto 1fr;gap:8px 16px;padding:18px;border:1px solid var(--rule);background:white;border-radius:13px;margin-bottom:15px }
+.review p { border-top:1px solid var(--rule);grid-column:1/-1;margin-top:6px;padding-top:14px;white-space:pre-wrap;color:var(--ink) }
+.detail>.status { margin-top:14px }
+@media(max-width:700px) {
+  #directory {padding-inline:15px}
+  #directory :is(#filter,.write textarea) {font-size:16px}
+  .page {padding-top:18px}
+}
+@media(max-width:540px) {
+  .start .actions,.start .actions>*,.share button {width:100%}
+}

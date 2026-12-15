@@ -138,6 +138,11 @@ function refreshPage(){
 }
 function showView(offset){
   showMenu(false);
+  // Re-enter the public workspace when leaving a running demo for a live listing.
+  if(/^specialists(?:$|[?]|\/$)/.test(current)||/^service\/[^/]+$/.test(current)){
+    location.reload();
+    return;
+  }
   if(current.startsWith('service/')){
     const selected=resolveReference(current);
     if(selected)setRoute('specialists/'+selected,true);
@@ -259,6 +264,5 @@ for(const agent of state.agents){
     if(check.status==='checking')startCheck(agent,role,check.method,check.fail);
   }
 }
-chooseExample('time');
 loadAddress();
 state.threads.forEach(resumeReply);

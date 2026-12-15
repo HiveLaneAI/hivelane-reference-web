@@ -187,7 +187,9 @@ function prepareWorkspace(registered = false) {
       hash === "#welcome" || (registered && !hash) ? "#agents" :
       ["#profile-sources", "#google-imported", "#facebook-imported"].includes(hash) ? "#settings/profile" :
       hash || "#chat");
-  history.replaceState(null, "", "/app" + destination);
+  const resumeRequest = hash.startsWith("#workspace/service/") && destination.startsWith("#service/")
+    ? decodeURIComponent(destination.slice("#service/".length)) : null;
+  history.replaceState(resumeRequest ? { resumeRequest } : null, "", "/app" + destination);
   return hash;
 }
 $("delegate-task").onclick = () => { location.hash = "#settings/connection"; };

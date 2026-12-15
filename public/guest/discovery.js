@@ -71,7 +71,7 @@ function discoveryView(t){
       ${ids.length?`<p>${ids.length===1?'I found a specialist for your task.':'These specialists cover different parts of your task.'}</p>`:''}
       ${suggestions}
       <div class="match-foot"><span>${icon('private')}Free search · Only you can see it.</span>
-        ${inPrivate()?'':link(withSearch('specialists',t),'Browse specialists '+icon('next'))}</div>
+        ${inPrivate()?'':link('specialists','Browse specialists '+icon('next'))}</div>
     </div></div>`;
 }
 function privateRequest(id){
