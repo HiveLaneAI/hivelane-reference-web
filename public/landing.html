@@ -32,7 +32,7 @@
       <button data-action="network"><i data-icon="people"></i>My network</button>
     </nav>
     <div class="recent"><h2>Recent chats</h2><div id="history"></div></div>
-    <footer><button data-action="plans"><i data-icon="wallet"></i>Demo credits</button><button data-action="account" id="account"><i data-icon="user"></i><span>Sample account</span></button></footer>
+    <footer><button data-action="account" id="account"><i data-icon="user"></i><span>Guest</span></button></footer>
   </aside>
   <button class="veil" hidden data-action="menu" aria-label="Close navigation"></button>
   <main id="main" tabindex="-1">
@@ -54,11 +54,10 @@
         </div>
         <div id="transcript" role="log" aria-label="Chat messages" aria-live="polite" aria-relevant="additions"></div>
         <div class="compose-area">
-          <div id="credit-receipt" role="status" hidden></div>
           <form id="composer"><label class="sr" for="message">Your message</label><textarea id="message" rows="2" maxlength="4000" placeholder="What do you need help with?"></textarea>
             <div class="compose-foot"><span class="model"><i data-icon="agent"></i><span>Hivelane</span></span><button class="send" id="send" type="submit" aria-label="Send message"><i data-icon="arrow"></i></button></div>
           </form>
-          <div class="meter"><span class="balance"><span id="meter"></span> <button type="button" class="meter-link" id="meter-action" hidden></button></span><span>Demo · No real charges</span></div>
+          <div class="meter"><span class="balance"><span id="meter"></span> <button type="button" class="meter-link" id="meter-action" data-action="limit" hidden>Sign in or register</button></span><span>Demo · No real charges</span></div>
         </div>
         <div class="ideas" aria-label="Try a task">
           <button data-idea="time"><i data-icon="calendar"></i><strong>Find a time</strong><span>Ask friends’ agents for a time. Free.</span></button>
@@ -110,11 +109,6 @@
         </section>
       </div>
     </div>
-    <aside class="offer" id="offer" aria-label="Demo credits" hidden>
-      <button class="close" data-action="dismiss" aria-label="Dismiss offer">×</button>
-      <img src="/assets/brand/icons/workspace-mark.svg" width="25" height="25" alt=""><h2>Keep exploring</h2><p id="offer-copy"></p>
-      <button class="primary" data-action="signup">Try the sample account</button>
-    </aside>
   </main>
   <dialog id="modal" aria-labelledby="modal-title"><div class="sheet"><button class="close" data-action="close" aria-label="Close dialog">×</button><div id="modal-body"></div></div></dialog>
   <div id="notice" role="status"></div>

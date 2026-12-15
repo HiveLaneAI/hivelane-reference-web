@@ -100,7 +100,7 @@ function helpPreferenceView(key,agent){
   const body=key==='budget'?
     `<label class="help-limit">Credits per task
       <input name="budget" type="number" inputmode="numeric" min="1" max="99" step="1" value="${value}" required>
-      <small>Choose 1–99 demo credits. You pay once when you accept the result.</small>
+      <small>Choose 1–99 demo credits. Accepting a result uses one guest task.</small>
     </label>`:
     `<fieldset class="options"><legend class="sr">${spec.title}</legend>${spec.options.map(([id,title,description])=>
       `<label><input type="radio" name="${key}" value="${id}" ${value===id?'checked':''}><span><strong>${title}</strong><small>${description}</small></span></label>`).join('')}</fieldset>`;
@@ -122,7 +122,7 @@ function helpImpact(key,value){
   if(key==='share')return value==='files'?'Example · Approve a sample diagram to accompany a design review. This demo never opens files on your device.':'Example · Your specialist gets the written brief without a diagram.';
   if(key==='replies')return value==='ask'?'Example · Ari identifies a checkout issue. You decide what to do next.':'Example · Ari identifies a checkout issue. Your agent updates the test plan.';
   if(!Number.isInteger(value)||value<1||value>99)return 'Enter a whole number between 1 and 99.';
-  return `Your agent can request work priced at up to ${helpCredits(value)} per task. You approve the delivery before paying.`;
+  return `Your agent can request work priced at up to ${helpCredits(value)} per task. This limit is simulated.`;
 }
 
 function helpTaskView(agent){

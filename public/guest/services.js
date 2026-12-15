@@ -109,7 +109,7 @@ function serviceDetails(s,hosted){
   if(!s&&hosted&&!file)return workHostScreen();
   const d=state.serviceEdits?.[activeAgent().id]?.[current]||s||{};
   const name=s?'Edit service':'Create a service';
-  const submit=state.signed?(s?'Save changes':'Save draft'):'Try as River to save draft';
+  const submit=s?'Save changes':'Save draft';
   const note=hosted?'Hosted by Hivelane · '+escapeHtml(s?.file||file)+' · Private':'You can connect an agent or choose a hosted skill after saving.';
   return `<div class="detail">${header(name,'Tell customers what they’ll get. Keep private instructions out of the description.',action('sample-listing','Use an example','secondary'))}
     <form id="service-details" class="form-fields">
@@ -145,7 +145,6 @@ function chooseServiceFile(name){
 function saveServiceDetails(form,s){
   if(s?.live)return;
   serviceInput(form.elements.name);
-  if(!state.signed){signIn();return;}
   const data=Object.fromEntries([...new FormData(form)].map(([key,value])=>[key,value.trim()]));
   const edits=serviceEdits();
   if(s){
@@ -207,7 +206,7 @@ function workChoice(s,key){
 function servicePreview(s){
   return `<div class="detail">${header('Customer preview','This is what a customer in your selected audience would see.')}
     <section class="panel">
-      <div class="work-author"><span class="avatar">${escapeHtml(state.profile.name[0]||'R')}</span>${escapeHtml(state.profile.name)}</div>
+      <div class="work-author"><span class="avatar">G</span>Guest</div>
       ${serviceCard(s)}
       ${subhead('What to send')}<p class="prose">${escapeHtml(s.inputs)}</p>
       ${s.limits?subhead('Limits')+`<p>${escapeHtml(s.limits)}</p>`:''}
@@ -346,7 +345,7 @@ function serviceAction(id){
       if(!s?.hosted||!s.file||s.live)break;
       s.tested=true;save();refreshPage();break;
     case 'publish':
-      if(!s||s.live||!state.signed||!serviceReady(s))break;
+      if(!s||s.live||!serviceReady(s))break;
       s.live=true;s.paused=false;
       if(!state.jobs.some(j=>j.serviceId===s.id))createJob(s);
       save();go('work/'+s.id);notify('Service published in this demo.');break;

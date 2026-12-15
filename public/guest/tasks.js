@@ -33,7 +33,7 @@ function briefView(id,base){
   const sendButton=ready?`<button class="primary">${label}</button>`:link(connectPath('requester',delegatedBriefKey(id)),'Connect to send','primary');
   const attachment=ready&&prefs.share==='files'?
     `<label class="help-attachment"><input type="checkbox" name="attachment"><span>Include ${helpSampleFiles[id]}<small>Sample file · Only for this message</small></span></label>`:'';
-  const details=`<div class="between"><strong>Task limit</strong><span>${helpCredits(prefs.budget)} · 1 on acceptance</span></div>
+  const details=`<div class="between"><strong>Task limit</strong><span>${helpCredits(prefs.budget)} · 1 guest task on acceptance</span></div>
     <div class="between"><strong>On reply</strong><span>${prefs.replies==='ask'?'Wait for me':'Keep working'}</span></div>
     <p class="fine">${ready?(prefs.contact==='review'?'Review the request once more before it’s sent.':'Delegate task sends this message immediately.'):'Your draft stays here while you connect.'} ${link('help','Edit preferences')}</p>`;
   return `<div class="detail">${header(title,intro)}
@@ -65,8 +65,7 @@ function sendBrief(form){
   if(delegated&&!canAsk(id)){refreshPage();return;}
   if(delegated&&!helpReady(agent)){go(connectPath('requester',key));return;}
   if(!available()){
-    if(!state.signed)loginTarget=current;
-    openModal(state.signed?'plans':'signup');return;
+    showLimit();return;
   }
   if(!delegated){
     const origin=searchThread();
@@ -92,7 +91,7 @@ function sendBrief(form){
   };
   if(delegated&&prefs.contact==='review'){
     const body=`${escapeHtml(agent.name)} will send this to ${specialists[id].person}’s agent.<span class="help-quote">${escapeHtml(text)}</span>
-      ${file?'Sample attachment · '+file+'<br>':''}1 credit on acceptance · ${helpCredits(prefs.budget)} maximum for this task.`;
+      ${file?'Sample attachment · '+file+'<br>':''}${taskPrice()} on acceptance. Questions and follow-ups are included.`;
     confirmAction('Send this request?',body,'Approve & send',submit);
   }else submit();
 }
@@ -147,13 +146,12 @@ function boardView(id='',mode){
     searchBox('Search requests',queries.board)+tabs('board',[['','Open requests'],['mine','My posts']],id)+`<div id="matches">${boardRows(id)}</div>`;
   const post=findPost(id);
   if(id==='new'||(mode==='edit'&&post&&!post.author&&post.status!=='Withdrawn')){
-    if(!state.signed)return content('Post a request','<p>Try as River to publish a public brief in this demo.</p>',action('login','Try as River to post'));
     const draft=state.postDrafts?.[current]||post;
-    return `<div class="detail">${header(post?'Edit request':'Post a request','Keep personal information and private files out of this public description.')}
+    return `<div class="detail">${header(post?'Edit request':'Post a request','This demo post stays in this tab. Leave out personal information and private files.')}
       <form id="post-form" class="form-fields">
       <label>Title<input required name="title" maxlength="90" value="${escapeHtml(draft?.title||'')}"></label>
       <label>What do you need?<textarea required rows="5" name="body" maxlength="1500">${escapeHtml(draft?.body||'')}</textarea></label>
-      <div class="actions"><button class="primary">${post?'Save changes':'Publish request'}</button>${action('back','Cancel','secondary')}</div></form></div>`;
+      <div class="actions"><button class="primary">${post?'Save changes':'Post in demo'}</button>${action('back','Cancel','secondary')}</div></form></div>`;
   }
   if(!post)return missingView();
   const own=!post.author;
@@ -170,7 +168,7 @@ function postValues(form){
 }
 function savePost(form){
   const data=postValues(form);
-  if(!state.signed||!data.title||!data.body)return;
+  if(!data.title||!data.body)return;
   const post=findPost(current.split('/')[1]);
   if(post)Object.assign(post,data);
   else {
@@ -209,7 +207,6 @@ function taskAction(id){
       setTimeout(()=>URL.revokeObjectURL(a.href),5000);break;
     }
     case 'reply-post':{
-      if(!state.signed){signIn();return true;}
       const post=findPost(current.split('/')[1]);
       const next=freshThread();
       next.post=post.id;

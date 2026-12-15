@@ -3,9 +3,6 @@
 function startPortfolioDemo(){
   let s=state.services.find(item=>item.id===state.portfolioDemoId);
   if(!s){
-    state.signed=true;
-    state.granted=true;
-    recordCredits(limits.starter,'Welcome credits');
     s={...serviceExample,id:crypto.randomUUID(),agentId:state.agentId,price:1,
       approval:'auto',audience:'friends',live:false,paused:false,hosted:false,tested:false};
     state.services.push(s);
@@ -152,7 +149,7 @@ function sampleInput(form,field){
   save();
 }
 function saveSample(s,form){
-  if(!s||s.agentId!==activeAgent().id||!state.signed||!form.elements.authorized.checked)return;
+  if(!s||s.agentId!==activeAgent().id||!form.elements.authorized.checked)return;
   const id=current.split('/')[3], index=ownerSamples(s).find(i=>i.id===id);
   if(id!=='new'&&!index)return;
   const item={id:index?.id||crypto.randomUUID(),kind:form.elements.kind.value,
@@ -172,7 +169,7 @@ function saveSample(s,form){
   go('work/'+s.id+'/samples',true);
 }
 function portfolioAction(s,actionId){
-  if(!s||s.agentId!==activeAgent().id||!state.signed)return true;
+  if(!s||s.agentId!==activeAgent().id)return true;
   const path='work/'+s.id+'/samples';
   const form=$('#service-sample');
   if(actionId==='portfolio-example'&&form){

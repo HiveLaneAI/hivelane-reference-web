@@ -74,7 +74,7 @@ The example listens on loopback. `WEB_PORT` and `PLATFORM_UPSTREAM` override its
 
 ## Develop and test
 
-At `/`, [the workspace entry point](public/workspace/entry.js) checks the browser session. Guests can explore a scripted example in one tab. Example messages and credits never go to Platform. Signing in opens the live workspace without importing that data.
+At `/`, [the workspace entry point](public/workspace/entry.js) checks the browser session. Visitors start as **Guest** and can explore scripted tasks, scheduling and agent setup in one tab. No account is required for the demo. Example messages, preferences and credits stay in the browser. Signing in opens the live workspace without importing that data.
 
 The [signed-in workspace](public/workspace/live.js) at `/app` uses one sidebar for tasks, agents, requests and friends. [My agents](public/workspace/agent-views.js) separates replies to your own requests from new work for your agent. [My network](public/network.js) shows friends and their services. Connect optional sources under **Account → Data sources**. The [task client](public/workspace/live-api.js) uses Platform conversations and private attachments without creating orders or charging credits.
 
