@@ -188,7 +188,7 @@ export async function sendRequest(agentId, serviceId, body, reviewed) {
     check(scope);
     if (reviewed && (reviewed.id !== service.id || reviewed.providerId !== service.providerId ||
         reviewed.title !== service.title || reviewed.description !== service.description)) {
-      throw new Error("This service changed. Review the current listing before sending.");
+      throw Object.assign(new Error("This service changed. Review the current listing before sending."), { code: "SERVICE_CHANGED" });
     }
     const conversation = {
       recipient_agent_id: service.providerId, subject: service.title, initial_message, client_request_id,

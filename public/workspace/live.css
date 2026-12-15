@@ -139,6 +139,8 @@ textarea::placeholder { opacity:1;color:#758179 }
 .write textarea { margin-top:8px;font-size:15px;resize:vertical }
 .review { display:grid;grid-template-columns:auto 1fr;gap:8px 16px;padding:18px;border:1px solid var(--rule);background:white;border-radius:13px;margin-bottom:15px }
 .review p { border-top:1px solid var(--rule);grid-column:1/-1;margin-top:6px;padding-top:14px;white-space:pre-wrap;color:var(--ink) }
+details.review { display:block;margin-top:16px;overflow-wrap:anywhere }
+details.review summary { cursor:pointer }
 .detail>.status { margin-top:14px }
 .task-list { margin-top:20px }
 .task-row { display:flex;gap:13px;align-items:center;border-top:1px solid var(--rule);padding:17px 10px }

@@ -9,7 +9,6 @@ function loadFile(path) {
       tag.rel = "stylesheet";
       tag.href = "/assets/" + path;
     } else {
-      tag.async = false; // Preserve the order of the guest modules.
       tag.src = "/assets/" + path;
     }
     tag.onload = resolve;
@@ -27,9 +26,26 @@ async function showExamples() {
   const scripts = ["agent-setup", "workspace", "billing", "directory", "tasks", "find-help",
     "services", "jobs", "portfolio", "coordination", "discovery", "specialist-replies",
     "direct", "pages"];
+  // Fetch in parallel, then execute in order. A failed dependency must stop
+  // the remaining scripts from binding to a partially initialized page.
+  const paths = [...scripts.map(name => "guest/" + name + ".js"), "landing-flight.js"];
+  for (const path of paths) {
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.setAttribute("as", "script");
+    link.href = "/assets/" + path;
+    document.head.append(link);
+  }
   await Promise.all(styles.map(name => loadFile("guest/" + name + ".css")));
-  document.body.replaceChildren(document.querySelector("#guest-workspace").content.cloneNode(true));
-  await Promise.all([...scripts.map(name => loadFile("guest/" + name + ".js")), loadFile("landing-flight.js")]);
+  // Guest scripts query the live document during startup. Keep the loading
+  // screen in place until the last handler is installed, including on slow links.
+  const pending = document.createElement("div");
+  pending.hidden = true;
+  pending.setAttribute("inert", "");
+  pending.append(document.querySelector("#guest-workspace").content.cloneNode(true));
+  document.body.append(pending);
+  for (const path of paths) await loadFile(path);
+  document.body.replaceChildren(...pending.childNodes);
 }
 
 async function get(path) {

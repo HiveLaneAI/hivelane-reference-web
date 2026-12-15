@@ -19,7 +19,7 @@ test("Authentication preserves task and management routes without carrying exter
   }
 });
 
-test("Members navigate, configure and return to the same shell without guest assets or a second inbox", async t => {
+async function member(t, respond) {
   const dom = new JSDOM(html, { url: "https://example.test/app#chat" });
   const { window } = dom;
   const { document } = window;
@@ -38,12 +38,18 @@ test("Members navigate, configure and return to the same shell without guest ass
     if (url === "/api/me") return Response.json(me);
     if (url === "/api/v1/identity/agents") return Response.json({ agents: [{ id: me.agent_id, name: "Test", active: true }] });
     if (url.startsWith("/api/conversations?")) return Response.json({ conversations: [] });
+    if (respond) return respond(url, options);
     throw new Error("Unexpected request " + url);
   });
   await mountLive(me, {
     workspace: $("workspace"), notice: $("notice"), reset() {},
     async manage(hash) { managed.push(hash); },
   });
+  return { window, document, $, managed, calls };
+}
+
+test("Members navigate, configure and return to the same shell without guest assets or a second inbox", async t => {
+  const { window, document, $, managed, calls } = await member(t);
   const rail = $("rail");
   assert.equal(document.querySelectorAll("#rail").length, 1);
   assert.equal($("tab-conversations"), null);
@@ -74,3 +80,70 @@ test("Members navigate, configure and return to the same shell without guest ass
   assert.ok($("composer"));
   assert.ok(calls.every(([url, method]) => method === "GET" && url.startsWith("/api/")));
 });
+
+for (const sameProvider of [true, false]) {
+  test("Refresh a stale recommendation with " + (sameProvider ? "the reviewed" : "a different") + " provider", async t => {
+    let provider = "studio";
+    const searches = [], contacts = [];
+    const { window, document, $ } = await member(t, (url, options) => {
+      if (url === "/api/v1/services") return Response.json({ services: [{
+        id: "edit", agent_id: provider, agent_name: provider, active: true,
+        name: "Audio", description: "Edit a trailer", tags: [],
+      }] });
+      if (url === "/api/v1/matching/sessions") {
+        searches.push(JSON.parse(options.body));
+        return Response.json({
+          session: { id: "search" + searches.length, agent_id: "my-agent" },
+          invocations: [{ id: "run", status: "completed", result: {
+            outcome: "recommendations", candidates: [{ service_id: "edit", agent_id: provider }],
+          } }],
+        });
+      }
+      if (url.endsWith("/contacts")) {
+        contacts.push(url);
+        return Response.json({ detail: "A current completed recommendation is required" }, { status: 409 });
+      }
+      throw new Error("Unexpected request " + url);
+    });
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+    const click = async label => {
+      const button = [...$("view").querySelectorAll("button")].find(b => b.textContent === label);
+      assert.ok(button, label);
+      button.click();
+      await settle();
+    };
+    const navigate = async action => {
+      const routed = new Promise(resolve => window.addEventListener("hashchange", resolve, { once: true }));
+      action();
+      await routed;
+      await settle();
+    };
+    const open = async () => {
+      const href = document.querySelector("#results .service-card").hash;
+      await navigate(() => { window.location.hash = href; });
+      await click("Write a request");
+    };
+    $("message").value = "Edit a trailer";
+    $("message").oninput();
+    $("send").click();
+    await settle();
+    await open();
+    $("request-body").value = "Private editing notes";
+    $("request-body").oninput();
+    await click("Review request");
+    await click("Send request");
+    assert.equal(searches.length, 1);
+    if (!sameProvider) provider = "another";
+    await navigate(() => click("Refresh matches"));
+    assert.deepEqual(searches.map(s => s.query), ["Edit a trailer", "Edit a trailer"]);
+    assert.notEqual(searches[0].client_key, searches[1].client_key);
+    await open();
+    assert.equal($("request-body").value, sameProvider ? "Private editing notes" : "Edit a trailer");
+    assert.deepEqual(contacts, ["/api/v1/matching/sessions/search1/contacts"]);
+    if (sameProvider) {
+      await click("Review request");
+      await click("Send request");
+      assert.equal(contacts[1], "/api/v1/matching/sessions/search2/contacts");
+    }
+  });
+}
