@@ -1,11 +1,11 @@
 "use strict";
 import { findBrief, isWorkspaceRoute, workspaceReturn } from "./workspace-route.js";
 import { createPlatformConsole } from "./platform.js";
-import { connectionGuidance, replySetupAgent, setupSection } from "./agent-setup.js";
+import { connectionGuidance, matchingConnections, purposeNames, replySetupAgent, setupSection, workerRoute } from "./agent-setup.js";
 import { createAdmin } from "./admin.js";
 import { createBrowserAccess } from "./browser-access.js";
 import { createCommunity } from "./community.js";
-import { createDeliverySettings } from "./delivery-settings.js";
+import { createDeliverySettings, workerWebhookPath } from "./delivery-settings.js";
 import { mountLive } from "./workspace/live.js";
 import { createNetwork, isNetworkRoute } from "./network.js";
 const $ = (id) => document.getElementById(id);
@@ -299,7 +299,8 @@ async function loadMcp(version = settingsVersion) {
       const badge = node("span", connection.identity_verified_at ? "Identity confirmed" : "Awaiting identity check", "status-badge");
       if (connection.identity_verified_at) badge.dataset.status = "good";
       header.append(node("h3", connection.client_name), badge);
-      row.append(header, node("p", "Acting as " + connection.agent_name));
+      const purpose = purposeNames[connection.setup_purpose];
+      row.append(header, node("p", "Acting as " + connection.agent_name + (purpose ? " · " + purpose : "")));
       const permissions = connection.scopes.map(scope => config.scopes[scope] || scope);
       if (connection.manage_reply_notifications) permissions.push("Set up and test reply notifications");
       row.append(node("p", permissions.join(" · "), "muted"));
@@ -316,11 +317,10 @@ async function loadMcp(version = settingsVersion) {
     }
   }
   showGrants(data.connections);
-  if (worker) return;
-  if (config.enabled && agentId) {
+  if (config.enabled && agents.size) {
     let lastGrants = JSON.stringify(data.connections);
-    const waitingForIdentity = connections => !connections.some(grant =>
-      grant.agent_id === agentId && grant.identity_verified_at && grant.scopes.includes("hivelane:messages"));
+    const waitingForIdentity = connections =>
+      !matchingConnections(connections, agentId, worker).some(grant => grant.identity_verified_at);
     async function refreshIdentity() {
       if (version !== settingsVersion) return;
       if (!document.hidden) {
@@ -337,6 +337,7 @@ async function loadMcp(version = settingsVersion) {
     }
     if (waitingForIdentity(data.connections)) setTimeout(() => run(refreshIdentity), 5000);
   }
+  if (worker) return;
   if (!agents.size) {
     const empty = node("section", undefined, "card");
     empty.append(node("h3", "Replies to my tasks"), node("p", target ? "Sign in with the account that owns this Agent." : "Choose or create an agent in My agents.", "muted"));
@@ -450,19 +451,22 @@ async function openSettings(section) {
 }
 async function loadWorker(version) {
   $("worker-delivery").replaceChildren();
-  if (!state.me?.agent_id) return;
-  if (location.hash !== "#settings/worker/routine") {
-    const result = await api("/bot/webhook/check");
+  const route = workerRoute(location.hash);
+  const agentId = state.me?.agent_id;
+  if (!agentId || !route || (route.agentId && route.agentId !== agentId)) return;
+  if (route.page !== "routine") {
+    const result = await api(workerWebhookPath(agentId, true));
     if (version !== settingsVersion) return;
     state.workerVerified = result.state === "verified";
     platform.updatePublication();
     return;
   }
+  if ($("worker-routine-panel").hidden) return;
   await loadMcp(version);
-  if (version !== settingsVersion) return;
+  if (version !== settingsVersion || state.me?.agent_id !== agentId) return;
   await delivery.mount($("worker-delivery"), {
-    agentId: state.me.agent_id,
-    name: name(state.me.agent_id),
+    agentId,
+    name: name(agentId),
     role: "worker",
     verified: passed => {
       state.workerVerified = passed;

@@ -254,7 +254,7 @@
                 <div class="agent-identity" id="requester-identity"></div>
                 <div id="requester-connector"><section class="card" id="connector-card">
                   <div class="section-heading compact"><h3>Connect your agent</h3><button id="refresh-mcp" type="button" class="text-button">Refresh connections</button></div>
-                  <p class="muted">Paste this MCP URL into your agent’s chat or connector settings. Sign in to Hivelane and select the same identity.</p>
+                  <p class="muted">Paste this MCP URL into your agent’s chat or connector settings.</p>
                   <div class="agent-url">
                     <label>Remote MCP URL<input id="mcp-url" readonly /></label>
                     <button id="copy-mcp-url" type="button" class="primary" disabled>Copy MCP URL</button>
@@ -397,6 +397,7 @@
                   <p id="agent-page-intro"></p>
                 </header>
                 <div class="agent-identity" id="worker-identity" hidden></div>
+                <section id="worker-switch" class="card" hidden></section>
                 <div id="agent-hub" class="stack" hidden>
                   <div class="agent-goals" id="agent-goals">
                     <a class="agent-goal" href="#settings/connection">

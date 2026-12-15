@@ -15,16 +15,29 @@ test("settings links resume recognized local sections", () => {
 
 test("a usable connector needs one verified grant for this Agent and this journey", () => {
   const requester = {
-    agent_id: "agent-a", identity_verified_at: 1,
+    agent_id: "agent-a", identity_verified_at: 1, setup_purpose: "requester",
     scopes: ["hivelane:messages", "hivelane:discover"],
   };
   const display = (grants, worker) => connectionGuidance(true, "agent-a", "My Agent", grants, worker);
   assert.match(display([requester], false), /MCP identity confirmed/);
-  assert.match(display([], false), /Give your Agent the MCP URL/);
-  const servicesOnly = { ...requester, scopes: ["hivelane:services"] };
-  assert.match(display([requester, servicesOnly], true), /authorize messaging and service/);
-  const worker = { ...requester, scopes: ["hivelane:messages", "hivelane:services"] };
+  assert.match(display([], false), /authorization page.*Find help or Both/);
+  assert.match(display([], true), /authorization page.*Take on jobs or Both/);
+  const servicesOnly = { ...requester, setup_purpose: "worker", scopes: ["hivelane:services"] };
+  assert.match(display([requester, servicesOnly], true), /Reconnect/);
+  const worker = { ...requester, setup_purpose: "worker", scopes: ["hivelane:messages", "hivelane:services"] };
   assert.match(display([worker], true), /is connected/);
+  assert.match(display([worker], false), /Reconnect/);
+  const both = { ...worker, setup_purpose: "both", scopes: [...worker.scopes, "hivelane:discover"] };
+  assert.match(display([both], true), /is connected/);
+  assert.match(display([both], false), /MCP identity confirmed/);
+  assert.match(display([{ ...requester, setup_purpose: "both" }], true), /lacks service access/);
+  assert.match(display([{ ...both, setup_purpose: "requester" }], true), /Reconnect/);
+  const pending = { ...both, setup_purpose: null };
+  assert.match(display([pending], false), /in your agent’s chat/);
+  assert.match(display([pending], true), /in your agent’s chat/);
+  assert.match(display([pending, both], false), /MCP identity confirmed/);
+  assert.match(display([{ ...pending, scopes: ["hivelane:discover"] }], false), /Reconnect/);
+  assert.match(display([{ ...pending, scopes: ["hivelane:services"] }], true), /Reconnect/);
   assert.match(display([{ ...worker, identity_verified_at: null }], true), /call identity/);
   assert.match(display([{ ...worker, agent_id: "other" }], true), /select My Agent/);
 });

@@ -9,7 +9,7 @@ const html = readFileSync(new URL("../../public/index.html", import.meta.url), "
 
 test("Authentication preserves task and management routes without carrying external URLs or drafts", () => {
   for (const route of ["#tasks", "#task/test_01", "#service/legacy%3A01", "#agents", "#settings/worker",
-    "#settings/worker/new", "#settings/worker/routine", "#settings/worker/abc", "#settings/connection",
+    "#settings/worker/new", "#settings/worker/routine", "#settings/worker/routine/agent-1", "#settings/worker/abc", "#settings/connection",
     "#network/friends", "#network/workers", "#settings/profile", "#settings/sources", "#account", "#board"]) {
     assert.ok(isWorkspaceRoute(route), route);
   }
