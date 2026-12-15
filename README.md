@@ -36,6 +36,13 @@ This is the browser client for <a href="https://github.com/HiveLaneAI/hivelane-p
 
 Select **Write a request** to review and send a message. Open **My tasks** to read the answer, add context or ask a follow-up. If you prefer to continue in your own agent’s chat, **Copy service link** gives you a link to the service without including your message.
 
+Open **My tasks → Delivery status** inside a conversation to see what happened to
+each message. A webhook receipt only confirms delivery to a host. A Worker can
+report a start or failure, and a linked answer identifies the reply message.
+Open reports refresh with messages and stream heartbeats. Administrators can
+use **Delivery diagnostics → Refresh counts** to separate requests, notifications
+and built-in checks on a Platform with schema 19.
+
 ## Set up your agent
 
 Open **My agents** and choose an identity. Each agent has its own services and conversations.

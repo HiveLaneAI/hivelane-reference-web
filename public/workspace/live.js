@@ -1,4 +1,5 @@
 // Signed-in workspace. Only explicit requests and replies can start or advance a conversation.
+import { deliveryLabel } from "../delivery-status.js";
 import { startLiveUpdates } from "../live-updates.js";
 import { createRichTextRenderer } from "../rich-text.js";
 import {
@@ -551,22 +552,30 @@ export async function mountLive(me, controls) {
       remove.textContent = file.files.length ? "Remove " + file.files[0].name + " ×" : "";
       input.oninput();
     };
-    const receipt = button("Delivery status", "text-link", async () => {
-      if (!details.hidden) { details.hidden = true; return; }
-      receipt.disabled = true;
-      try {
-        const rows = await deliveries(agentId, id);
-        const labels = { pending: "Queued", in_flight: "Sending", accepted: "Agent notified",
-          replied: "Reply received", failed: "Notification failed" };
-        details.replaceChildren(...rows.map(row => el("p", "", "Message #" + row.message_id + " · " +
-          (labels[row.status] || row.status) + (row.http_status ? " · HTTP " + row.http_status : ""))));
-        if (!rows.length) details.textContent = "No delivery events for this task.";
-        details.hidden = false;
-      } catch (error) { note.textContent = errorText(error); }
-      finally { receipt.disabled = false; }
-    });
     const details = el("div", "delivery-report");
     details.hidden = true;
+    let receiptTurn = 0;
+    async function updateReceipts() {
+      if (details.hidden || !area.isConnected) return;
+      const current = ++receiptTurn;
+      try {
+        const rows = await deliveries(agentId, id);
+        if (current !== receiptTurn || !area.isConnected) return;
+        details.replaceChildren(...rows.map(row => el("p", "", "Message #" + row.message_id + " · " +
+          deliveryLabel(row) + (row.http_status ? " · HTTP " + row.http_status : ""))));
+        if (!rows.length) details.textContent = "No delivery events for this task.";
+      } catch (error) {
+        if (current === receiptTurn && area.isConnected) details.textContent = errorText(error);
+      }
+    }
+    const receipt = button("Delivery status", "text-link", () => {
+      details.hidden = !details.hidden;
+      receipt.setAttribute("aria-expanded", String(!details.hidden));
+      if (details.hidden) { receiptTurn++; return; }
+      details.textContent = "Checking delivery…";
+      return updateReceipts();
+    });
+    receipt.setAttribute("aria-expanded", "false");
     const form = el("form", "reply", input, file, remove, el("div", "compose-foot", attach, note, send));
     const area = el("section", "thread", el("div", "thread-top", back("#tasks", "My tasks"), receipt, refresh),
       title(initial.title, initial.provider), details, log, form);
@@ -593,6 +602,7 @@ export async function mountLive(me, controls) {
         const data = await getThread(agentId, id);
         if (current === turn && area.isConnected) {
           draw(data, force);
+          await updateReceipts();
           if (force) note.textContent = "";
         }
       } catch (error) {
@@ -623,7 +633,7 @@ export async function mountLive(me, controls) {
         input.oninput();
       }
     };
-    return { area, load, start: () => draw(initial, true) };
+    return { area, load, updateReceipts, start: () => draw(initial, true) };
   }
 
   function watch() {
@@ -633,7 +643,8 @@ export async function mountLive(me, controls) {
       onExpired: changed,
       onStatus(text) { if (current === activeThread) stream.textContent = text; },
       async onEvent(type, data) {
-        if (current !== activeThread || type === "heartbeat") return;
+        if (current !== activeThread) return;
+        if (type === "heartbeat") return current.updateReceipts();
         if (type === "ready" && data.agent_id !== agentId) { changed(); return; }
         await current.load();
       },
