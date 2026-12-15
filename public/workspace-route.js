@@ -1,5 +1,33 @@
-import { setupSection } from "./agent-setup.js";
-import { isNetworkRoute } from "./network.js";
+// Keep route checks independent of the views. The homepage needs them before sign-in.
+export function replySetupAgent(hash) {
+  return /^#settings\/connection\/([a-zA-Z0-9_.~-]{1,128})$/.exec(hash)?.[1] || null;
+}
+
+export function workerRoute(hash) {
+  if (hash === "#agents") return { page: "agents" };
+  if (hash === "#settings/worker") return { page: "services" };
+  if (hash === "#settings/worker/new") return { page: "editor" };
+  if (hash === "#settings/worker/routine") return { page: "routine" };
+  const match = /^#settings\/worker\/([A-Za-z0-9_-]{1,128}(?:(?::|%3[Aa])[A-Za-z0-9_-]{1,128})?)$/.exec(hash);
+  return match ? { page: "editor", id: decodeURIComponent(match[1]) } : null;
+}
+
+export function setupSection(hash) {
+  if (hash === "#settings/connection" || replySetupAgent(hash)) return "connection";
+  if (hash === "#settings/sources") return "sources";
+  if (workerRoute(hash)) return "worker";
+  return null;
+}
+
+const networkRoutes = ["#network", "#network/friends", "#network/friends-of-friends", "#network/workers"];
+
+export function networkMember(hash) {
+  return /^#network\/member\/([a-z0-9][a-z0-9_.-]{2,63})$/.exec(hash)?.[1];
+}
+
+export function isNetworkRoute(hash) {
+  return networkRoutes.includes(hash) || Boolean(networkMember(hash));
+}
 
 // Only these built-in examples may prefill the search composer after sign-in.
 const briefs = new Map([

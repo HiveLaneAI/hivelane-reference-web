@@ -1,12 +1,7 @@
 import { matchesMember, memberLink, memberPhoto } from "./member-profile.js";
+import { isNetworkRoute, networkMember } from "./workspace-route.js";
 
-const routes = ["#network", "#network/friends", "#network/friends-of-friends", "#network/workers"];
-
-const memberRoute = /^#network\/member\/([a-z0-9][a-z0-9_.-]{2,63})$/;
-
-export function isNetworkRoute(hash) {
-  return routes.includes(hash) || memberRoute.test(hash);
-}
+export { isNetworkRoute };
 
 export function createNetwork({ $, api, node, button, notice, run, loadContacts, workers }) {
   const container = $("tab-network");
@@ -21,7 +16,7 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
   function addFriend(person) {
     return button("Add friend", async () => {
       await api("/account/contacts", "POST", { target: "@" + person.username });
-      if (memberRoute.test(location.hash)) {
+      if (networkMember(location.hash)) {
         location.hash = "#network/friends";
       } else {
         await load();
@@ -160,7 +155,7 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
 
   async function load() {
     const hash = isNetworkRoute(location.hash) ? location.hash : "#network";
-    const username = memberRoute.exec(hash)?.[1];
+    const username = networkMember(hash);
     const current = ++version;
     if (!username) previousPage = hash;
     for (const panel of container.querySelectorAll("[data-network-page]")) {
