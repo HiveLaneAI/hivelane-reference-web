@@ -59,12 +59,13 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
 
   function renderIdentities() {
     const activeId = state.me.agent_id;
-    const requester = replySetupAgent(view.location.hash) || activeId;
-    for (const [id, target] of [["requester-identity", requester], ["worker-identity", activeId]]) {
-      const person = state.ownedAgents.find(agent => agent.active && agent.id === target);
+    const requester = replySetupAgent(view.location.hash);
+    for (const [id, target] of [["requester-identity", requester], ["worker-identity", currentRoute()?.agentId]]) {
+      const person = state.ownedAgents.find(agent => agent.active && agent.id === (target || activeId));
       const container = $(id);
-      container.replaceChildren(node("span", person ? person.name : "No agent selected"),
-        link(person ? "Manage agents" : "Choose or create an agent", "#agents"));
+      const label = node("span", person ? person.name : "No agent selected");
+      if (person && target) label.append(node("small", "Agent ID · " + person.id));
+      container.replaceChildren(label, link(person ? "Manage agents" : "Choose or create an agent", "#agents"));
     }
     const list = $("owned-agents");
     list.replaceChildren();
@@ -87,9 +88,32 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     $("agent-goals").hidden = $("agent-settings").hidden = !activeId;
   }
 
+  function showWorkerSwitch(targetId) {
+    const panel = $("worker-switch");
+    panel.replaceChildren();
+    const target = state.ownedAgents.find(agent => agent.active && agent.id === targetId);
+    panel.hidden = !targetId || (!!target && targetId === state.me.agent_id);
+    if (panel.hidden) return;
+    if (!target) {
+      panel.append(node("h3", "Agent unavailable"),
+        node("p", "Sign in with the account that owns this agent or check the link with your agent.", "muted"),
+        link("Go to My agents", "#agents"));
+      return;
+    }
+    const current = state.ownedAgents.find(agent => agent.id === state.me.agent_id);
+    panel.append(node("h3", "Set up job delivery for " + target.name),
+      node("small", "Agent ID · " + target.id, "muted"),
+      node("p", (current ? `You’re using ${current.name}. ` : "") + "Switch your active agent to open these settings."),
+      button("Switch to " + target.name, async () => {
+        await assertAgent();
+        if (currentRoute()?.agentId === targetId) await activate(targetId);
+      }, "primary"));
+  }
+
   function renderAgents() {
     renderIdentities();
     const route = currentRoute();
+    showWorkerSwitch(route?.agentId);
     const agentId = state.me.agent_id;
     services = state.serviceOfferings.filter(s => s.agent_id === agentId);
     if (!route) return;
@@ -105,10 +129,10 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     back.href = child ? "#settings/worker" : "#agents";
     back.textContent = child ? "← Take on jobs" : "← My agents";
     $("agent-hub").hidden = page !== "agents";
-    $("worker-identity").hidden = page === "agents" || !agentId;
-    $("worker-required").hidden = page === "agents" || !!agentId;
+    $("worker-identity").hidden = page === "agents" || !agentId || !$("worker-switch").hidden;
+    $("worker-required").hidden = page === "agents" || !!agentId || !!route.agentId;
     $("worker-overview").hidden = page !== "services" || !agentId;
-    $("worker-routine-panel").hidden = page !== "routine" || !agentId;
+    $("worker-routine-panel").hidden = page !== "routine" || !agentId || !$("worker-switch").hidden;
     $("service-missing").hidden = !agentId || !id || !!service;
     serviceForm.hidden = page !== "editor" || !agentId || (!!id && !service);
     const list = $("owned-services");

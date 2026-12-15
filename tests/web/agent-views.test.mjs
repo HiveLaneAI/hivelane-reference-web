@@ -71,9 +71,60 @@ test("Only local identity, delivery and service pages resume as worker settings"
     assert.equal(setupSection(hash), "worker");
   }
   assert.deepEqual(workerRoute("#settings/worker/legacy%3A123"), { page: "editor", id: "legacy:123" });
-  for (const hash of ["#agents/../secrets", "#settings/worker/new?next=http://invalid", "#settings/worker/a%2Fb"]) {
+  assert.deepEqual(workerRoute("#settings/worker/routine"), { page: "routine" });
+  assert.deepEqual(workerRoute("#settings/worker/routine/bot-g"), { page: "routine", agentId: "bot-g" });
+  for (const hash of ["#agents/../secrets", "#settings/worker/new?next=http://invalid", "#settings/worker/a%2Fb",
+    "#settings/worker/routine/", "#settings/worker/routine/..", "#settings/worker/routine/a?next=other",
+    "#settings/worker/routine/a%2Fb", "#settings/worker/routine/a/b"]) {
     assert.equal(setupSection(hash), null);
   }
+});
+
+test("A job delivery link only opens for the selected agent after an explicit switch", async t => {
+  const { $, state, agents, load, writes, click, window } = fixture(t, "#settings/worker/routine/b");
+  agents.push({ id: "b", name: "Other agent", active: true });
+  await load();
+  assert.equal($("worker-routine-panel").hidden, true);
+  assert.equal($("worker-identity").hidden, true);
+  assert.equal($("worker-switch").hidden, false);
+  assert.match($("worker-switch").textContent, /Other agent.*Agent ID · b.*My agent/);
+  assert.equal(writes.length, 0);
+  await click($("worker-switch").querySelector("button"));
+  assert.deepEqual(writes, [{ path: "/v1/identity/active-agent", method: "POST", body: { agent_id: "b" } }]);
+  assert.equal(state.me.agent_id, "b");
+  assert.equal(window.location.hash, "#settings/worker/routine/b");
+  assert.equal($("worker-switch").hidden, true);
+  assert.equal($("worker-routine-panel").hidden, false);
+  assert.match($("worker-identity").textContent, /Other agent/);
+  assert.equal($("worker-identity").querySelector("small").textContent, "Agent ID · b");
+});
+
+test("A reply link shows the requested name and ID without switching the browser identity", async t => {
+  const { $, state, agents, load, writes } = fixture(t, "#settings/connection/b");
+  agents.push({ id: "b", name: "My agent", active: true });
+  await load();
+  assert.equal($("requester-identity").querySelector("small").textContent, "Agent ID · b");
+  assert.equal(state.me.agent_id, "a");
+  assert.equal(writes.length, 0);
+});
+
+test("An unavailable job delivery link cannot fall back to the active agent", async t => {
+  const { $, agents, load, writes, window } = fixture(t, "#settings/worker/routine/foreign");
+  agents.push({ id: "inactive", name: "Former agent", active: false });
+  for (const id of ["foreign", "inactive"]) {
+    window.location.hash = "#settings/worker/routine/" + id;
+    await load();
+    assert.equal($("worker-switch").hidden, false);
+    assert.match($("worker-switch").textContent, /Agent unavailable/);
+    assert.equal($("worker-switch").querySelector("button"), null);
+    assert.equal($("worker-routine-panel").hidden, true);
+    assert.equal($("service-form").hidden, true);
+  }
+  window.location.hash = "#settings/worker/routine";
+  await load();
+  assert.equal($("worker-switch").hidden, true);
+  assert.equal($("worker-routine-panel").hidden, false);
+  assert.equal(writes.length, 0);
 });
 
 test("An owner can create a first identity, add another, choose it and open both role settings", async t => {
@@ -161,16 +212,16 @@ test("Worker delivery uses separate credentials, verifies once, then supports pa
   const host = $("worker-delivery");
   const part = name => host.querySelector('[data-delivery="' + name + '"]');
   const writes = [];
-  let task, config = { configured: false, enabled: false, url: "" }, verified;
+  let task, config = { configured: false, enabled: false, url: "" }, verified, active = "a";
   const api = async (path, method = "GET", data) => {
     if (method !== "GET") writes.push({ path, method, data });
-    if (path === "/me") return { agent_id: "a" };
+    if (path === "/me") return { agent_id: active };
     if (path === "/bot/reply-webhook/a") return { configured: true, url: "https://example.test/replies" };
-    if (path === "/bot/webhook/check") {
+    if (path === "/bot/webhook/check?agent_id=a") {
       if (method === "POST") return { state: "verified", reply: "Connection received." };
       return { state: config.enabled ? "ready" : "configure" };
     }
-    assert.equal(path, "/bot/webhook");
+    assert.equal(path, "/bot/webhook?agent_id=a");
     if (method === "PUT") config = { configured: true, enabled: data.enabled, url: data.url, key_saved: true };
     return config;
   };
@@ -185,9 +236,14 @@ test("Worker delivery uses separate credentials, verifies once, then supports pa
   await assert.rejects(submit(), /different Routine URLs/);
   assert.equal(writes.length, 0);
   form.elements.url.value = "https://example.test/jobs";
+  active = "other";
+  await assert.rejects(submit(), /active agent changed/);
+  assert.equal(writes.length, 0);
+  active = "a";
+  assert.equal(part("save").textContent, "Save and verify");
   await submit();
   assert.deepEqual(writes.map(w => w.method), ["PUT", "POST"]);
-  assert.equal(writes[1].path, "/bot/webhook/check");
+  assert.equal(writes[1].path, "/bot/webhook/check?agent_id=a");
   assert.equal(verified, true);
   assert.equal(form.elements.token.value, "");
   part("edit").click();

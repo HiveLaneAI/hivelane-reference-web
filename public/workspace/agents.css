@@ -27,6 +27,7 @@
 .agent-view #agent-back[hidden]+#refresh-platform { display:none }
 .agent-view .agent-identity { padding:12px 16px;background:var(--agent-tone);border-radius:12px;color:var(--agent-ink);font-weight:550 }
 .agent-view .agent-identity>a { font-weight:400 }
+.agent-view .agent-identity small { display:block;font-weight:400;color:var(--agent-secondary) }
 .agent-view :is(.card,.settings,.agent-goal,.job-link) {
   margin:0;padding:clamp(16px,2.7vw,24px);border-radius:15px;border:1px solid var(--agent-rule);
   box-shadow:none;background:var(--agent-panel);

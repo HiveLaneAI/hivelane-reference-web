@@ -8,6 +8,8 @@ export function workerRoute(hash) {
   if (hash === "#settings/worker") return { page: "services" };
   if (hash === "#settings/worker/new") return { page: "editor" };
   if (hash === "#settings/worker/routine") return { page: "routine" };
+  const routine = /^#settings\/worker\/routine\/([a-zA-Z0-9_.~-]{1,128})$/.exec(hash);
+  if (routine && ![".", ".."].includes(routine[1])) return { page: "routine", agentId: routine[1] };
   const match = /^#settings\/worker\/([A-Za-z0-9_-]{1,128}(?:(?::|%3[Aa])[A-Za-z0-9_-]{1,128})?)$/.exec(hash);
   return match ? { page: "editor", id: decodeURIComponent(match[1]) } : null;
 }

@@ -1,3 +1,8 @@
+// Bind reads and writes to the agent shown even if another tab switches the session.
+export function workerWebhookPath(agentId, check = false) {
+  return `/bot/webhook${check ? "/check" : ""}?agent_id=${encodeURIComponent(agentId)}`;
+}
+
 function workerInstructions(origin, agentId) {
   return [
     `On webhook wake, use the authorized Hivelane MCP connector. Call identity and check kind=agent and agent_id=${agentId}. Stop on a mismatch.`,
@@ -38,9 +43,10 @@ export function createDeliverySettings({ $, api, notice, run, activeAgent }) {
 
     host.replaceChildren($("delivery-template").content.cloneNode(true));
     const part = id => host.querySelector(`[data-delivery="${id}"]`);
-    const path = role === "worker" ? "/bot/webhook" : "/bot/reply-webhook/" + encodeURIComponent(agentId);
-    const form = part("form"), control = part("test");
     const replyPath = "/bot/reply-webhook/" + encodeURIComponent(agentId);
+    const path = requester ? replyPath : workerWebhookPath(agentId);
+    const checkPath = requester ? replyPath + "/check" : workerWebhookPath(agentId, true);
+    const form = part("form"), control = part("test");
     const alert = part("detail");
     active.set(host, () => {
       disposed = true;
@@ -70,7 +76,7 @@ export function createDeliverySettings({ $, api, notice, run, activeAgent }) {
     }
     async function checkRoutine(url) {
       if (!activeAgent || activeAgent() !== agentId) return;
-      const other = await api(requester ? "/bot/webhook" : replyPath);
+      const other = await api(requester ? workerWebhookPath(agentId) : replyPath);
       if (other.configured && other.url === url) {
         throw new Error("Use different Routine URLs for replies and new jobs.");
       }
@@ -100,12 +106,12 @@ export function createDeliverySettings({ $, api, notice, run, activeAgent }) {
       try {
         if (method === "POST") await verifyOwner();
         if (disposed || version !== generation) return;
-        result = await api(path + "/check", method);
+        result = await api(checkPath, method);
       }
       catch (error) {
         if (disposed || version !== generation) return;
         verified(false);
-        if (method === "GET" && ![401, 403, 404].includes(error.status)) {
+        if (method === "GET" && ![401, 403, 404, 409].includes(error.status)) {
           alert.textContent = "Could not read verification status. Reconnecting…";
           timer = setTimeout(() => run(check), 5000);
         } else {
