@@ -1,5 +1,24 @@
+import { deliveryLabel } from "./delivery-status.js";
+
 export function createAdmin({ $, api, node, button, form, run, notice }) {
   let next = 0;
+
+  let summaryRequest = 0;
+
+  async function deliverySummary() {
+    const request = ++summaryRequest;
+    const { groups } = await api("/admin/deliveries/summary");
+    if (request !== summaryRequest) return;
+    const summary = $("delivery-summary");
+    summary.replaceChildren();
+    for (const [kind, title] of [["requests", "Requests"], ["notifications", "Notifications"],
+      ["connection_checks", "Connection checks"]]) {
+      const rows = groups.filter(row => row.kind === kind);
+      const count = rows.reduce((sum, row) => sum + row.count, 0);
+      summary.append(node("h3", title + " (" + count + ")"));
+      for (const row of rows) summary.append(node("p", row.count + " · " + deliveryLabel(row), "muted"));
+    }
+  }
 
   async function findDelivery(id) {
     const result = $("delivery-result");
@@ -8,7 +27,7 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
     result.replaceChildren(
       node("h3", data.recipient),
       node("p", data.id, "muted"),
-      node("p", `${data.status.replaceAll("_", " ")} · ${data.attempts} webhook attempts`),
+      node("p", `${deliveryLabel(data)} · ${data.attempts} webhook attempts`),
     );
     if (data.http_status) result.append(node("span", `HTTP ${data.http_status}`, "status-badge"));
     if (data.last_error) result.append(node("p", data.last_error.replaceAll("_", " "), "muted"));
@@ -79,6 +98,7 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
     await loadAccounts();
     notice("Pilot account created.");
   });
+  $("refresh-delivery-summary").onclick = () => run(deliverySummary, $("refresh-delivery-summary"));
   $("last-failed").onclick = () => run(() => findDelivery(), $("last-failed"));
   $("more-accounts").onclick = () => run(loadAccounts, $("more-accounts"));
   function clearPassword() {
@@ -88,6 +108,8 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
   $("clear-pilot-credentials").onclick = clearPassword;
 
   function clear() {
+    summaryRequest++;
+    $("delivery-summary").replaceChildren();
     $("delivery-result").hidden = true;
     clearPassword();
     for (const id of ["delivery-result", "pilot-accounts", "allowed-indexers"]) $(id).replaceChildren();

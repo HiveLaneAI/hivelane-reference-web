@@ -561,10 +561,16 @@
             </nav>
             <div class="settings-content">
               <section id="admin-diagnostics" class="stack">
+                <section class="card">
+                  <h2>Delivery by message</h2>
+                  <p class="muted">A task can have several messages. Counts include all saved delivery events.</p>
+                  <button type="button" id="refresh-delivery-summary">Refresh counts</button>
+                  <div id="delivery-summary" aria-live="polite"></div>
+                </section>
                 <form id="delivery-lookup" class="card">
                   <h2>Delivery diagnostics</h2>
                   <label>Event ID<input name="event_id" maxlength="200" required /></label>
-                  <div class="actions"><button type="submit" class="primary">Look up event</button><button type="button" id="last-failed">Latest failed delivery</button></div>
+                  <div class="actions"><button type="submit" class="primary">Look up event</button><button type="button" id="last-failed">Latest failed delivery or Worker run</button></div>
                 </form>
                 <div id="delivery-result" class="card" hidden></div>
               </section>
