@@ -1,10 +1,5 @@
 /* Discovery stays in the conversation until the visitor approves a message. */
 #chat:target:focus {outline:none}
-.welcome {margin-bottom:19px}
-.about {justify-content:flex-start;margin-top:clamp(16px,4svh,48px)}
-.shortcuts {flex-wrap:wrap;gap:0 18px}
-.shortcuts::before {display:none}
-.shortcuts a:first-child {color:var(--deep);font-weight:500}
 .discovery a {color:var(--deep);text-decoration:none;font-weight:500}
 .discovery a:hover {text-decoration:underline;text-underline-offset:3px}
 .discovery .primary {color:white;font-size:14px;padding:9px 16px}

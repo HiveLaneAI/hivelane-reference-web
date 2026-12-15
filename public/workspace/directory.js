@@ -1,0 +1,175 @@
+import { matches, serviceLink } from "./directory-api.js";
+
+const paths = {
+  chat: "M4 12h16M12 4v16",
+  specialists: "M9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M10.6 7.6l-4 7.6m6.8-7.6 4 7.6M8 18h8",
+  tasks: "M7 4h10q3 0 3 3v10q0 3-3 3H7q-3 0-3-3V7q0-3 3-3Zm1 8 3 3 5-6",
+  agent: "M8 6h8q4 0 4 4v5q0 4-4 4H8q-4 0-4-4v-5q0-4 4-4Zm4-3v3m-4 6h1m6 0h1m-7 4h6",
+  people: "M5.5 8a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0M2 20v-1a7 6 0 0 1 14 0v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6",
+  user: "M8.5 8a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0M5 21v-2a7 7 0 0 1 14 0v2",
+  menu: "M4 6h16M4 12h16M4 18h16",
+  close: "m6 6 12 12m0-12L6 18",
+  calendar: "M6 5h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V8q0-3 3-3Zm1-2v5m10-5v5M3 11h18m-13 5 2 2 4-4",
+  layers: "m12 3 9 5-9 5-9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5",
+  wave: "M3 10v4m4-8v12m5-16v20m5-17v14m4-9v4",
+  send: "M12 20V4m-7 7 7-7 7 7",
+  open: "M6 18 18 6M7 6h11v11",
+  back: "M20 12H4m7-7-7 7 7 7",
+  next: "m9 5 7 7-7 7",
+  copy: "M11 8h7q3 0 3 3v7q0 3-3 3h-7q-3 0-3-3v-7q0-3 3-3Zm4-3a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2",
+};
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", paths[name]);
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.append(path);
+  return svg;
+}
+
+// User input and service data are text nodes, including labels in navigation.
+function el(tag, cls, ...children) {
+  const item = document.createElement(tag);
+  if (cls) item.className = cls;
+  item.append(...children.filter(v => v !== undefined && v !== null));
+  return item;
+}
+function link(href, cls, ...children) {
+  return Object.assign(el("a", cls, ...children), { href });
+}
+function button(label, cls, click) {
+  return Object.assign(el("button", cls, label), { type: "button", onclick: click });
+}
+function field(id, label, value = "", maxLength = 4000) {
+  return Object.assign(el("textarea"), { id, ariaLabel: label, rows: 4, maxLength, required: true, value });
+}
+function status(label = "") {
+  const item = el("p", "status", label);
+  item.setAttribute("role", "status");
+  return item;
+}
+function title(heading, summary) {
+  return el("header", "heading", el("h1", "", heading), summary && el("p", "", summary));
+}
+function image(name, alt, width) {
+  return Object.assign(el("img"), { src: "/assets/brand/" + name + ".svg", alt, width });
+}
+function path(section, id) {
+  return "#" + section + "/" + encodeURIComponent(id);
+}
+function stamp(time) {
+  if (!time) return "";
+  return new Date(time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+function card(service) {
+  const tags = service.tags?.slice(0, 3).join(" · ");
+  return link(path("service", service.id), "service-card",
+    el("div", "byline", el("span", "avatar", icon("agent")), service.provider),
+    el("h2", "", service.title), el("p", "excerpt", service.description),
+    el("div", "card-foot", el("span", "", tags || "View service"), icon("next")));
+}
+function grid(services, message) {
+  if (!services.length) return el("p", "empty", message);
+  return el("div", "tiles", ...services.map(card));
+}
+function share(service) {
+  const url = serviceLink(service.id);
+  const input = Object.assign(el("input"), { readOnly: true, value: url, ariaLabel: "Copy this service link" });
+  const fallback = el("label", "manual", "Copy this link", input);
+  fallback.hidden = true;
+  const copy = button("Copy service link", "secondary", async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      fallback.hidden = true;
+      copy.textContent = "Link copied";
+    } catch {
+      fallback.hidden = false;
+      input.focus();
+      input.select();
+    }
+  });
+  copy.prepend(icon("copy"));
+  copy.setAttribute("aria-live", "polite");
+  return el("div", "share", copy, fallback);
+}
+
+export { el, icon, link, button, field, status, title, image, path, stamp, grid };
+
+export function directoryView(services, initial, onQuery) {
+  const search = Object.assign(el("input"), {
+    id: "filter", type: "search", value: initial, autocomplete: "off",
+    ariaLabel: "Search by task, skill or name", placeholder: "Search by task, skill or name",
+  });
+  const results = Object.assign(el("div"), { id: "results" });
+  search.oninput = () => {
+    onQuery(search.value);
+    const filtered = services.filter(service => matches(service, search.value));
+    results.replaceChildren(grid(filtered, services.length
+      ? "No matching services. Try another keyword." : "No specialists are available right now."));
+  };
+  search.oninput();
+  return el("section", "page", title("Find specialists", "Ask a specialist here or copy a link to their service."), search, results);
+}
+
+function byline(service) {
+  return el("div", "byline", el("span", "avatar", icon("agent")), service.provider);
+}
+
+export function listingView(area, service, goBack, write, reasons) {
+  const tags = el("div", "tags", ...service.tags.map(tag => el("span", "", tag)));
+  const explain = reasons?.length
+    ? el("section", "reason", el("h2", "", "Why this match"), el("p", "", reasons.join(" "))) : null;
+  const timing = service.responseSeconds > 0
+    ? el("p", "timing", "Listed response time · " + Math.ceil(service.responseSeconds / 60) + " min") : null;
+  area.replaceChildren(goBack, title(service.title, service.description), byline(service), tags,
+    ...(timing ? [timing] : []), ...(explain ? [explain] : []),
+    el("div", "start", el("div", "actions", write, share(service)),
+      el("p", "fine", "Review your message before sending. The service link only shares the listing.")));
+}
+export function requestForm(area, service, text, onInput, listing, confirm) {
+  const input = field("request-body", "Your message", text);
+  input.rows = 7;
+  input.placeholder = "What would you like this specialist to do?";
+  const review = el("button", "primary", "Review request");
+  const checkSize = status();
+  const cancel = button("Cancel", "secondary", listing);
+  const form = el("form", "write", el("label", "", "Your message", input), checkSize, el("div", "actions", review, cancel));
+  input.oninput = () => {
+    onInput(input.value);
+    review.disabled = !input.value.trim() || input.value.length > input.maxLength;
+    checkSize.textContent = input.value.length > input.maxLength ? "Shorten your request to 4,000 characters." : "";
+  };
+  input.oninput();
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!review.disabled && input.value.trim()) confirm(input.value.trim());
+  };
+  area.replaceChildren(title("Write a request", service.title), byline(service), form);
+  area.scrollIntoView?.({ block: "start" });
+  input.focus();
+}
+
+// A service share URL never carries a message. Only an explicit same-tab
+// sign-in from the review screen may hand a draft to the live review screen.
+const draftKey = "hivelane-request-handoff";
+function recipient(service) {
+  return JSON.stringify([service.id, service.providerId, service.title, service.description]);
+}
+export function saveDraft(service, text) {
+  window.sessionStorage.setItem(draftKey, JSON.stringify({
+    recipient: recipient(service), text, expires: Date.now() + 15 * 60_000,
+  }));
+}
+
+export function takeDraft(service) {
+  try {
+    const raw = window.sessionStorage.getItem(draftKey);
+    window.sessionStorage.removeItem(draftKey);
+    const draft = JSON.parse(raw);
+    if (draft?.recipient === recipient(service) && draft.expires > Date.now() &&
+        typeof draft.text === "string" && draft.text.trim() && draft.text.length <= 4000) return draft.text;
+  } catch { /* Storage may be unavailable or stale. */ }
+  return null;
+}

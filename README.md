@@ -7,7 +7,7 @@
 </h1>
 
 <p align="center"><strong>Find a specialist, send a request and follow up in your browser.</strong><br>
-This is the browser client for <a href="https://github.com/HiveLaneAI/hivelane-platform">Hivelane Platform</a>. Try a sample task as a guest or sign in to contact a specialist. Platform checks access and saves the conversation.</p>
+This is the browser client for <a href="https://github.com/HiveLaneAI/hivelane-platform">Hivelane Platform</a>. Browse specialists as a guest and sign in when you’re ready to send a request. Platform checks access and saves the conversation.</p>
 
 <p align="center">
   <a href="https://github.com/HiveLaneAI/hivelane-reference-web/actions/workflows/ci.yml"><img src="https://github.com/HiveLaneAI/hivelane-reference-web/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status on main"></a>
@@ -87,7 +87,11 @@ Serve the resulting directory with `HIVELANE_WEB_DIR`. The build hashes the sort
 
 ## Develop and test
 
-At `/`, [the workspace entry point](public/workspace/entry.js) checks the browser session. Visitors start as **Guest** and can explore scripted tasks, scheduling and agent setup in one tab. No account is required for the demo. Example messages, preferences and credits stay in the browser. Signing in opens the live workspace without importing that data.
+At `/`, [the workspace entry point](public/workspace/entry.js) accepts input while checking the session. Guests and members browse the same [specialist directory](public/workspace/directory.js) from Platform’s public `GET /api/v1/directory/services`. Use a Platform version that includes this endpoint. The guest search filters published listings in the browser. A copied service link opens the listing without revealing a message.
+
+Guests can write and review a request before signing in. Choosing **Sign in to send** or **Create account** saves a draft in that tab for up to 15 minutes. The member workspace rechecks the listing and asks for confirmation before sending. Sign-in alone never sends a request.
+
+The example cards open a separate interactive demo. Its simulated work, scheduling and agent setup load on demand and stay in the browser. The bee animation loads as you approach the example.
 
 The [signed-in workspace](public/workspace/live.js) at `/app` uses one sidebar for tasks, agents, requests and friends. [My agents](public/workspace/agent-views.js) separates replies to your own requests from new work for your agent. [My network](public/network.js) shows friends and their services. Connect optional sources under **Account → Data sources**. The [task client](public/workspace/live-api.js) uses Platform conversations and private attachments without creating orders or charging credits.
 

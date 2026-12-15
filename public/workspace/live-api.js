@@ -1,3 +1,6 @@
+import { api, publicServices, matches } from "./directory-api.js";
+export { serviceLink } from "./directory-api.js";
+
 // Browser sessions are scoped to /api. Never read demo tasks, credits or credentials here.
 let workspace;
 
@@ -5,26 +8,6 @@ function changed() {
   return Object.assign(new Error("Your account or active agent changed. Reload this page to continue."), {
     status: 409, code: "AGENT_CHANGED",
   });
-}
-
-async function api(path, body, binary = false) {
-  const multipart = body instanceof FormData;
-  const headers = { "X-Hivelane-Client": "browser" };
-  if (body && !multipart) headers["Content-Type"] = "application/json";
-  const response = await fetch("/api" + path, {
-    method: body ? "POST" : "GET",
-    credentials: "same-origin", cache: "no-store", redirect: "error", headers,
-    body: multipart ? body : body ? JSON.stringify(body) : undefined,
-  });
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    const message = response.status === 401 ? "Your session ended. Sign in again."
-      : response.status === 422 ? "Check the length and content of your message."
-      : response.status < 500 && typeof data?.detail === "string" ? data.detail
-      : "Hivelane could not complete the request. Try again.";
-    throw Object.assign(new Error(message), { status: response.status });
-  }
-  return binary ? response.blob() : response.json();
 }
 
 function check(scope) {
@@ -121,29 +104,20 @@ export async function loadWorkspace(me) {
   };
 }
 
-export async function listServices(agentId, query = "") {
+export async function listServices(agentId, query = "", includeOwned = false) {
   const scope = context(agentId, true);
-  const { services } = await api("/v1/services");
+  const services = await publicServices();
   await verify(scope);
-  const search = query.trim().toLowerCase();
-  return services.filter(row => row.active && !scope.owned.has(row.agent_id))
-    .filter(row => !search || [row.name, row.description, row.agent_name, ...row.tags]
-      .some(value => value?.toLowerCase().includes(search)))
-    .map(row => ({
-      id: row.id, title: row.name, description: row.description,
-      provider: row.agent_name, providerId: row.agent_id, tags: row.tags,
-      responseSeconds: row.response_seconds, reasons: [],
-    }));
+  return services.filter(service => matches(service, query)).flatMap(service => {
+    if (!scope.owned.has(service.providerId)) return [service];
+    return includeOwned ? [{ ...service, owned: true }] : [];
+  });
 }
 
-export async function getService(agentId, id) {
-  const service = (await listServices(agentId)).find(item => item.id === id);
+export async function getService(agentId, id, includeOwned = false) {
+  const service = (await listServices(agentId, "", includeOwned)).find(item => item.id === id);
   if (!service) throw Object.assign(new Error("This service is no longer available."), { status: 404 });
   return service;
-}
-
-export function serviceLink(serviceId) {
-  return new URL("/#service/" + encodeURIComponent(serviceId), location.origin).href;
 }
 
 export async function recommend(agentId, body, sessionId) {

@@ -50,7 +50,7 @@ function session(t, overrides = {}) {
     assert.equal(options.method, "GET");
     if (pathname === "/api/me") return Response.json(state.me);
     if (pathname === "/api/v1/identity/agents") return Response.json({ agents: state.agents });
-    if (pathname === "/api/v1/services") return Response.json({ services: state.services });
+    if (pathname === "/api/v1/directory/services") return Response.json({ services: state.services });
     if (pathname === "/api/conversations") {
       assert.ok(state.me.agent_id);
       const offset = Number(searchParams.get("offset"));
@@ -243,4 +243,14 @@ test("Task attachments and delivery status stay scoped to the current participan
   await assert.rejects(downloadFile("mine", "foreign", "sample"), { status: 404 });
   state.me.agent_id = "another";
   await assert.rejects(deliveries("mine", "thread"), { code: "AGENT_CHANGED" });
+});
+
+test("A member sees their own public listing but cannot request it from their own agent", async t => {
+  const state = session(t, { services: [{ ...listing, agent_id: "also-mine" }] });
+  await loadWorkspace(state.me);
+  const [mine] = await listServices("mine", "", true);
+  assert.equal(mine.id, listing.id);
+  assert.equal(mine.owned, true);
+  await assert.rejects(sendRequest("mine", listing.id, "Do the work", mine), { status: 404 });
+  assert.deepEqual(state.posts, []);
 });
