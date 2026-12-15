@@ -106,3 +106,20 @@ for (const outcome of ["load", "error"]) {
     }
   });
 }
+
+test("the homepage discovers all modules needed for the session check in one round trip", () => {
+  const { document } = new JSDOM(source("landing.html")).window;
+  const entry = document.querySelector('script[type="module"]').getAttribute("src");
+  const origin = "https://example.test";
+  const declared = new Set([entry, ...Array.from(document.querySelectorAll('link[rel="modulepreload"]'),
+    link => link.getAttribute("href"))]);
+  for (const path of declared) {
+    const code = source(path.slice("/assets/".length));
+    for (const [, specifier] of code.matchAll(/^(?:import|export)\s+(?:[^"'\n]*from\s+)?["']([^"']+)["']/gm)) {
+      const dependency = new URL(specifier, origin + path).pathname;
+      assert.ok(declared.has(dependency), `Late module request from ${path} to ${dependency}`);
+    }
+  }
+  assert.ok(!declared.has("/assets/network.js"));
+  assert.ok(!declared.has("/assets/member-profile.js"));
+});

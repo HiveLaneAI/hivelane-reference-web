@@ -1,22 +1,4 @@
-export function replySetupAgent(hash) {
-  return /^#settings\/connection\/([a-zA-Z0-9_.~-]{1,128})$/.exec(hash)?.[1] || null;
-}
-
-export function workerRoute(hash) {
-  if (hash === "#agents") return { page: "agents" };
-  if (hash === "#settings/worker") return { page: "services" };
-  if (hash === "#settings/worker/new") return { page: "editor" };
-  if (hash === "#settings/worker/routine") return { page: "routine" };
-  const match = /^#settings\/worker\/([A-Za-z0-9_-]{1,128}(?:(?::|%3[Aa])[A-Za-z0-9_-]{1,128})?)$/.exec(hash);
-  return match ? { page: "editor", id: decodeURIComponent(match[1]) } : null;
-}
-
-export function setupSection(hash) {
-  if (hash === "#settings/connection" || replySetupAgent(hash)) return "connection";
-  if (hash === "#settings/sources") return "sources";
-  if (workerRoute(hash)) return "worker";
-  return null;
-}
+export { replySetupAgent, setupSection, workerRoute } from "./workspace-route.js";
 
 export function connectionGuidance(enabled, agentId, agentName, connections, worker) {
   if (!enabled) return "Remote MCP is unavailable on this server.";
