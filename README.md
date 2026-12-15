@@ -68,9 +68,22 @@ In the Reference Web checkout, run [Caddy 2](https://caddyserver.com/docs/instal
 caddy run --config Caddyfile
 ```
 
-Open [the website](http://127.0.0.1:8080/) and select **Sign in**. Use the synthetic `demo-user` credentials from the Platform checkout's `.local/web-demo/synthetic-credentials.json`. Open [the small agent desk](http://127.0.0.1:8080/desk/) in another tab to see the same account in an alternative UI. Edit a file under `public/` and reload. Node is needed only for development checks.
+Open [the website](http://127.0.0.1:8080/) and select **Sign in**. Use the synthetic `demo-user` credentials from the Platform checkout's `.local/web-demo/synthetic-credentials.json`. Open [the small agent desk](http://127.0.0.1:8080/desk/) in another tab to see the same account in an alternative UI. Edit a file under `public/` and reload. The development site runs without a build step.
 
 The example listens on loopback. `WEB_PORT` and `PLATFORM_UPSTREAM` override its listener port and backend address. Use the web origin for sign-in, MCP authorization and configured OAuth callbacks. Requests to the backend keep the browser's origin and cookies. Deployments can instead serve the `public/` directory with Platform's optional `HIVELANE_WEB_DIR` setting when supported by their Platform version. Use a trusted frontend and operator-reviewed privacy notice for each instance.
+
+## Cache release assets
+
+For a production build with Platform's optional web adapter, copy `public/` into a fresh staging directory and apply any branding and stylesheet changes first. Run the build with Node.js 22.
+
+```sh
+mkdir -p .local
+stage=$(mktemp -d .local/site-XXXXXXXX)
+cp -R public/. "$stage/"
+node scripts/version-assets.mjs "$stage"
+```
+
+Serve the resulting directory with `HIVELANE_WEB_DIR`. The build hashes the sorted paths and contents of all scripts, styles and WOFF2 fonts together. Their imports and URLs share one versioned directory. Changing any of those files gives the next build a new URL prefix. Keep published directories immutable. HTML, operator branding and private responses stay outside the long-lived cache. The development Caddyfile keeps caching off for local edits.
 
 ## Develop and test
 

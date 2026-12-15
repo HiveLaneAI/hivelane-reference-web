@@ -145,7 +145,9 @@ async function entered() {
   $("token-owner").textContent = "Active agent · " + (state.me.agent_id || "None");
   for (const sheet of document.querySelectorAll('link[rel="stylesheet"]')) {
     if (sheet.hasAttribute("data-workspace")) sheet.media = "all";
-    else if (["/assets/theme.css", "/assets/style.css", "/assets/workspace/access.css"].includes(sheet.getAttribute("href"))) sheet.disabled = true;
+    else if (["theme.css", "style.css", "workspace/access.css"].some(
+      path => sheet.href === new URL(path, import.meta.url).href
+    )) sheet.disabled = true;
   }
   $("main-content").hidden = true;
   document.querySelector(".site-header").hidden = true;
