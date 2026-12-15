@@ -56,3 +56,53 @@ test("questions, edits and reopens cannot spend more than one demo credit per ac
   assert.equal(runInContext("charges.join()", ctx), "-1");
   app.window.close();
 });
+
+for (const outcome of ["load", "error"]) {
+  test("Guest controls stay unavailable until startup finishes: " + outcome, async t => {
+    const dom = new JSDOM(source("landing.html"), { url: "https://example.test/#chat" });
+    const { window } = dom;
+    const { document } = window;
+    t.after(() => window.close());
+    for (const key of ["window", "document", "location"]) {
+      const old = Object.getOwnPropertyDescriptor(globalThis, key);
+      Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+      t.after(() => old ? Object.defineProperty(globalThis, key, old) : Reflect.deleteProperty(globalThis, key));
+    }
+    t.mock.method(globalThis, "fetch", async () => Response.json({ authenticated: false }));
+    const scripts = [];
+    const append = document.head.append.bind(document.head);
+    document.head.append = tag => {
+      append(tag);
+      if (tag.tagName === "SCRIPT") scripts.push(tag);
+      else if (tag.rel === "stylesheet") tag.onload();
+    };
+    await import("../../public/workspace/entry.js?" + outcome);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(scripts.length, 1);
+    const tasks = document.querySelector('#rail [data-action="tasks"]');
+    assert.ok(tasks.closest("[inert]"), "My tasks must not be interactive yet");
+    assert.ok(document.querySelector("#entry [role=status]"));
+    if (outcome === "load") {
+      // Finish every dependency except the final script.
+      const paths = document.querySelectorAll('link[rel="preload"][as="script"]');
+      assert.ok(paths.length > 1);
+      for (let i = 0; i < paths.length - 1; i++) {
+        assert.equal(scripts[i].src, paths[i].href);
+        scripts[i].onload();
+        await Promise.resolve();
+        assert.ok(tasks.closest("[inert]"));
+      }
+    }
+    scripts.at(-1).dispatchEvent(new window.Event(outcome));
+    await new Promise(resolve => setImmediate(resolve));
+    if (outcome === "load") {
+      assert.equal(document.querySelector("#entry"), null);
+      assert.ok(tasks.isConnected && !tasks.closest("[hidden], [inert]"));
+    } else {
+      assert.equal(scripts.length, 1, "Do not run scripts after a failed dependency");
+      assert.ok(document.querySelector('#entry [role="alert"]'));
+      assert.equal(document.querySelector("#rail"), null);
+      assert.ok(document.querySelector('#entry a[href="/sign-in"]'));
+    }
+  });
+}

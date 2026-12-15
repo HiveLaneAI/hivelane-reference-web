@@ -279,6 +279,13 @@ export async function mountLive(me, controls) {
       results.replaceChildren(el("h2", "subheading", heading),
         grid(match.services, "Try a different description or browse all specialists."));
       note.textContent = match.services.length ? "Review a service before sending your request." : "";
+      if (match.recovery) {
+        const { provider, text, retained } = match.recovery;
+        note.textContent = retained
+          ? "Select the same service from " + provider + " to review your saved draft."
+          : "The previous service is no longer a match. Your draft stays here for you to copy.";
+        results.append(el("details", "review", el("summary", "", "Previous draft for " + provider), el("p", "", text)));
+      }
     }
     if (match?.services) suggest();
     form.onsubmit = async event => {
@@ -338,7 +345,8 @@ export async function mountLive(me, controls) {
     const suggested = match?.services?.find(s => s.id === id && s.providerId === service.providerId &&
       s.title === service.title && s.description === service.description);
     // A direct request and each recommendation have separate, in-memory drafts.
-    const draftKey = JSON.stringify([service.id, service.providerId, suggested?.match?.sessionId]);
+    const keyFor = session => JSON.stringify([service.id, service.providerId, session]);
+    const draftKey = keyFor(suggested?.match?.sessionId);
     const area = el("section", "page detail");
     const byline = () => el("div", "byline", el("span", "avatar", icon("agent")), service.provider);
     const goBack = suggested ? back("#chat", "Back to matches") : back("#specialists", "Find specialists");
@@ -376,6 +384,28 @@ export async function mountLive(me, controls) {
       view.scrollTop = 0;
       input.focus();
     }
+    function offerRefresh(actions, note, text) {
+      const query = match.query;
+      note.textContent = "We couldn’t confirm this request. Check My tasks before you try again. Refresh matches to review the recipient.";
+      const refresh = button("Refresh matches", "primary", async () => {
+        refresh.disabled = true;
+        note.textContent = "Finding specialists…";
+        try {
+          // Keep private draft edits out of matching and never pick a replacement for the owner.
+          const services = await recommend(agentId, query);
+          if (!refresh.isConnected) return;
+          const same = services.find(s => s.id === id && s.providerId === service.providerId);
+          if (same) drafts.set(keyFor(same.match.sessionId), text);
+          match = { query, services, recovery: { provider: service.provider, text, retained: !!same } };
+          location.hash = "#chat";
+        } catch (error) {
+          note.textContent = errorText(error);
+          refresh.disabled = false;
+        }
+      });
+      actions.replaceChildren(refresh, link("#tasks", "text-link", "My tasks"));
+      refresh.focus();
+    }
     function confirm(text) {
       drafts.set(draftKey, text);
       const note = status();
@@ -392,6 +422,11 @@ export async function mountLive(me, controls) {
           if (send.isConnected) location.hash = path("task", result.id);
           else if (view.isConnected) refreshInbox().catch(errorText);
         } catch (error) {
+          if (suggested && send.isConnected && error.code !== "AGENT_CHANGED" &&
+              (error.status === 409 || error.status === 404 || error.code === "SERVICE_CHANGED")) {
+            offerRefresh(send.parentElement, note, text);
+            return;
+          }
           note.textContent = errorText(error);
           edit.disabled = send.disabled = false;
         } finally {
