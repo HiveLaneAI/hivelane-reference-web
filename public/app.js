@@ -581,7 +581,7 @@ function showMatch(response) {
   $("clarify-question").textContent = last?.result?.question || "";
   state.recommendation = null;
   if (last?.status !== "completed") { renderAgents([]); notice(last?.error || "Matching is running; refresh the session shortly.", true); return; }
-  const candidates = (last.result.candidates || []).map(c => ({...response.catalog.find(a => a.id === c.agent_id), reasons:c.reasons}));
+  const candidates = (last.result.candidates || []).map(c => ({...response.catalog.find(a => a.id === c.agent_id), service_id:c.service_id, reasons:c.reasons}));
   state.recommendation = {original_query:response.session.original_query, candidates, suggested_question:last.result.suggested_question, session_id:response.session.id, invocation_id:last.id};
   renderAgents(candidates, last.result.outcome === "clarification" ? "clarification" : "matches");
   $("search-context").hidden = false;
@@ -658,6 +658,7 @@ form("contact-form", async (data) => {
   const contact = state.contact;
   const payload = {
     recipient_agent_id: contact.card.id,
+    service_id: contact.post ? undefined : contact.card.service_id,
     subject: data.subject,
     initial_message: data.text,
     client_request_id: contact.key,
