@@ -119,6 +119,7 @@ test("Matching, clarification and browsing never contact a worker. Confirmation 
   const sent = state.posts.at(-1);
   assert.equal(sent.pathname, "/api/v1/matching/sessions/search/contacts");
   assert.equal(sent.body.invocation_id, "invocation");
+  assert.equal(sent.body.conversation.service_id, listing.id);
   assert.equal(sent.body.conversation.initial_message, "A trailer, please.");
   assert.equal(sent.body.conversation.recipient_agent_id, "editor");
   assert.equal(state.posts.length, 3);
@@ -137,6 +138,7 @@ test("A direct request coalesces clicks, retries with its original key and opens
   const entry = await send();
   assert.equal(entry.id, conversation.id);
   assert.equal(state.posts[0].pathname, "/api/conversations");
+  assert.equal(state.posts[0].body.service_id, listing.id);
   assert.ok(state.posts[0].body.client_request_id);
   assert.deepEqual(state.posts[0], state.posts[1]);
   state.messages = [message(1), { ...message(2, false), attachments: [{ id: "file", filename: "trailer.wav" }] }];

@@ -165,7 +165,7 @@ export async function sendRequest(agentId, serviceId, body, reviewed) {
       throw Object.assign(new Error("This service changed. Review the current listing before sending."), { code: "SERVICE_CHANGED" });
     }
     const conversation = {
-      recipient_agent_id: service.providerId, subject: service.title, initial_message, client_request_id,
+      recipient_agent_id: service.providerId, service_id: service.id, subject: service.title, initial_message, client_request_id,
     };
     const result = match
       ? await api(`/v1/matching/sessions/${encodeURIComponent(match.sessionId)}/contacts`,
