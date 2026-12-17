@@ -1,8 +1,8 @@
 // The bee traces each request and reply on a single continuous route.
-const canvas = document.querySelector(".flight canvas");
-const ctx = canvas.getContext("2d");
+export function startFlight(canvas) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
 
-if (ctx) {
   const honey = "#ffcc68";
   const sage = "#c4d6ba";
   const paper = "#252720";
@@ -133,6 +133,7 @@ if (ctx) {
 
   function resize() {
     const bounds = canvas.getBoundingClientRect();
+    if (!bounds.width) return;
     const scale = Math.min(devicePixelRatio || 1, 3);
     canvas.width = Math.round(bounds.width * scale);
     canvas.height = Math.round(bounds.height * scale);

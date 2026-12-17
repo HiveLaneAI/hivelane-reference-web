@@ -52,6 +52,8 @@ svg { width:17px;height:17px;flex:none;display:block;stroke:currentColor;stroke-
 .top,.compose-foot,.actions,.byline,.shortcuts,.card-foot,.thread-top,.identity,.text-link,.back,.start,.heading+.byline {
   display:flex;align-items:center;gap:10px;
 }
+#how { font-size:13px;color:var(--muted);padding:7px 10px;border-radius:8px;min-height:36px }
+#how:hover { color:var(--deep);background:var(--sage) }
 .top { justify-content:flex-end;padding:0 17px;height:var(--bar);flex:none }
 .identity,.back,.text-link { gap:6px;color:var(--muted);font-size:13px;min-height:34px }
 .identity { max-width:56%;border-radius:8px;padding:6px 8px }
@@ -60,8 +62,8 @@ svg { width:17px;height:17px;flex:none;display:block;stroke:currentColor;stroke-
 #view { overflow:auto;flex:1;min-height:0;padding:0 24px 40px;overflow-wrap:anywhere }
 #view:has(.thread) { padding-bottom:0 }
 .chat,.thread { width:min(100%,640px);margin:0 auto }
-.welcome { padding-top:clamp(28px,calc(20svh - 64px),116px);text-align:center;margin-bottom:37px }
-.welcome img { display:block;margin:auto;object-fit:contain }
+.welcome { padding-top:clamp(28px,calc(20svh - 64px),116px);text-align:center;margin-bottom:23px }
+.welcome img { display:block;margin:auto;object-fit:contain;aspect-ratio:1 }
 .welcome h1 { font-weight:440;font-size:26px;line-height:34px;letter-spacing:-.015em;margin-top:24px }
 .heading p { margin-top:8px;white-space:pre-line }
 .welcome p,.fine,.status,.timing { font-size:13px }
@@ -145,6 +147,7 @@ details.review summary { cursor:pointer }
   body.menu #rail { visibility:visible }
   #rail :is(nav,.recent,footer) a,.shortcuts a,.primary,.secondary { min-height:44px }
   .top { padding:0 10px;gap:6px;height:52px }
+  #how { min-height:44px }
   .top .mobile { margin-right:auto }
   #view { padding-inline:15px }
   .welcome { padding-top:clamp(26px,calc(23svh - 94px),94px);margin-bottom:26px }

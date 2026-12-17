@@ -115,7 +115,7 @@ npx playwright install --only-shell chromium
 npm run test:browser
 ```
 
-The browser tests open the app in Chromium tabs against a local HTTP fixture with synthetic accounts and streaming events. They run in CI alongside the Node tests.
+The Chromium tests run in CI alongside the Node tests. They open the homepage at desktop and mobile sizes, exercise both session states, and use a local server to test task updates across tabs. To check the homepage after applying your own branding and asset versions, run `HIVELANE_TEST_OFFICIAL_WEB=/path/to/staged/public node --test tests/browser/home.test.mjs`.
 
 ## Related repositories
 

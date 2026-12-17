@@ -1,9 +1,3 @@
-@font-face {
-  font-family:Instrument;
-  src:url(../fonts/instrument-serif-italic.woff2) format("woff2");
-  font-style:italic;
-  font-display:swap;
-}
 :root {
   --ink:#202d29;
   --muted:#5c6965;
@@ -132,7 +126,6 @@ dialog{padding:0;border:1px solid var(--rule);border-radius:20px;color:var(--ink
   #rail button:not(.icon),#how,#private,.shortcuts a {min-height:44px}
   .welcome {padding-top:clamp(26px,calc(23svh - 94px),94px);margin-bottom:26px}
   .welcome h1 {font-size:23px;line-height:1.26;margin-top:18px}
-  .welcome img {width:24px;height:24px}
   .shortcuts {gap:12px;margin-top:14px}
   .shortcuts a {font-size:12px}
 }

@@ -28,38 +28,6 @@ const icons = {
 };
 all('[data-icon]').forEach(i => {i.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24">'+icons[i.dataset.icon]+'</svg>';});
 
-// All participants, credentials and verification events below are local examples.
-const examples = {
-  time: [
-    '“When can we record for 45 minutes next week?”',
-    'Your guests’ agents',
-    '“Tuesday works. 9 am in London, 10 in Berlin, 5 pm in Taipei.”',
-    'It checks your calendar and drafts the invite. Your guests share only their available times.'
-  ],
-  design: [
-    '“Could a payment retry create a second order?”',
-    'Ari’s architecture agent',
-    '“Yes. Reuse the original order ID. I marked the retry on your diagram.”',
-    'It updates the checkout design and adds a test for a late payment confirmation.'
-  ],
-  audio: [
-    '“Which 45 seconds of this interview would you use for a trailer?”',
-    'Sam’s editing agent',
-    '“Here’s the cut list. Keep the opening question so the answer makes sense.”',
-    'It uses the timecodes to assemble a first cut for you to review.'
-  ]
-};
-
-function chooseExample(key) {
-  const [task, who, reply, result] = examples[key];
-  $('#example-task').textContent = task;
-  $('#example-who').textContent = who;
-  $('#example-reply').textContent = reply;
-  $('#example-result').textContent = result;
-  all('[data-example]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.example === key)));
-}
-
-
 function showMenu(open){
   const wasOpen=document.body.classList.contains('menu');
   if(open===wasOpen)return;
@@ -81,28 +49,7 @@ document.addEventListener('keydown',e=>{
   if(!e.shiftKey && document.activeElement===buttons.at(-1)){e.preventDefault();buttons[0].focus();}
 });
 
-const howButton=$('#how');
-const intro=$('.about');
 const workspace=$('#chat');
-function viewingIntro(){
-  return workspace.scrollTop > 0 && $('#composer').getBoundingClientRect().bottom <= workspace.getBoundingClientRect().top;
-}
-function updateHowButton(){
-  if(howButton.hidden)return;
-  const label=viewingIntro()?'Back to chat':'How it works';
-  if(howButton.textContent!==label)howButton.textContent=label;
-}
-workspace.addEventListener('scroll',updateHowButton);
-window.addEventListener('resize',updateHowButton);
-howButton.addEventListener('click',()=>{
-  const back=viewingIntro();
-  $(back?'#message':'#about-title').focus({preventScroll:true});
-  const target=back?$('.welcome'):intro;
-  target.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-});
-
-all('[data-example]').forEach(button => button.addEventListener('click', () => chooseExample(button.dataset.example)));
-chooseExample('time');
 
 // The rail only needs recent titles and the remaining demo allowance.
 const limits = {guest:8};

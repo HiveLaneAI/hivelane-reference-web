@@ -1,3 +1,4 @@
+import { introduce } from "./introduction.js";
 import { isWorkspaceRoute, workspaceReturn } from "../workspace-route.js";
 
 const assetRoot = new URL("../", import.meta.url);
@@ -50,18 +51,6 @@ let directoryFiles, loadingDemo, search, generation = 0;
 function failed() {
   get("#notice").replaceChildren("Couldn’t open this view. ",
     Object.assign(document.createElement("a"), { href: location.href, textContent: "Reload", onclick: () => location.reload() }));
-}
-
-// Animation never blocks navigation or typing. Load it just before it enters the scroll area.
-function watchFlight() {
-  const load = () => loadFile("landing-flight.js").catch(() => {});
-  if (!window.IntersectionObserver) return load();
-  const observer = new window.IntersectionObserver(entries => {
-    if (!entries.some(entry => entry.isIntersecting)) return;
-    observer.disconnect();
-    load();
-  }, { root: chat, rootMargin: "120px" });
-  observer.observe(get(".flight canvas"));
 }
 
 async function session() {
@@ -177,7 +166,7 @@ function route() {
 }
 
 const guest = session().catch(() => { failed(); return null; });
-watchFlight();
+introduce(get("#about"), get("#how"), chat, get('.shortcuts a[href*="#agents/connect"]').getAttribute("href"));
 message.addEventListener("input", () => { get("#send").disabled = !message.value.trim(); }, options);
 message.addEventListener("keydown", event => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {

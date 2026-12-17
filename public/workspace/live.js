@@ -1,4 +1,5 @@
 // Signed-in workspace. Only explicit requests and replies can start or advance a conversation.
+import { introduce } from "./introduction.js";
 import { personalMenu, settingsPage } from "./settings.js";
 import { deliveryLabel } from "../delivery-status.js";
 import { startLiveUpdates } from "../live-updates.js";
@@ -63,7 +64,13 @@ export async function mountLive(me, controls) {
   rail.append(el("header", "", link("#chat", "", image("hivelane-lockup-on-light", "Hivelane", 108)), close),
     nav, el("section", "recent", el("h2", "", "Recent chats"), recent),
     menu.footer);
-  top.append(open, stream);
+  const how = el("button", "", "How it works");
+  how.setAttribute("aria-controls", "about");
+  how.id = "how";
+  how.hidden = true;
+  const about = Object.assign(el("section", "about"), { id: "about" });
+  about.setAttribute("aria-labelledby", "about-title");
+  top.append(open, how, stream);
   const managed = controls.workspace;
   panel.append(top, controls.notice, view, managed);
   document.body.className = "live";
@@ -170,17 +177,26 @@ export async function mountLive(me, controls) {
       return item;
     }));
     const connect = link("#agents/connect", "", "Connect an agent", icon("open"));
-    if (controls.connectAgent) connect.onclick = event => {
+    const shortcuts = el("div", "shortcuts", browse(), connect);
+    const center = el("section", "chat",
+      el("div", "welcome", image("icons/workspace-mark", "", 54), title("Who can help with your task?", "Describe your task. Hivelane will suggest a specialist agent.")),
+      agentId ? form : setupPrompt(), note, results, ideas, shortcuts);
+    // Reuse the same section, observer and animation when returning to New chat.
+    if (!about.childElementCount) introduce(about, how, view, connect.hash);
+    center.append(about);
+    if (controls.connectAgent) center.addEventListener("click", event => {
+      if (!event.target.closest('a[href="#agents/connect"]')) return;
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       Promise.resolve(controls.connectAgent()).catch(error => { note.textContent = errorText(error); });
-    };
-    const shortcuts = el("div", "shortcuts", browse(), connect);
-    const center = el("section", "chat",
-      el("div", "welcome", image("icons/workspace-mark", "", 26), title("Who can help with your task?", "Describe your task. Hivelane will suggest a specialist agent.")),
-      agentId ? form : setupPrompt(), note, results, ideas, shortcuts);
+    });
     show("New chat", center);
-    ideas.hidden = !agentId || !!match?.sessionId;
+    function displayHome(visible) {
+      ideas.hidden = !agentId || !visible;
+      how.hidden = about.hidden = !visible;
+      if (visible) how.textContent = "How it works";
+    }
+    displayHome(!match?.sessionId);
     if (match?.sessionId) note.textContent = match.question;
     prompt.onkeydown = event => {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -194,11 +210,11 @@ export async function mountLive(me, controls) {
       results.replaceChildren();
       note.textContent = "";
       match = null;
-      ideas.hidden = false;
+      displayHome(true);
     };
     send.disabled = !prompt.value.trim();
     function suggest() {
-      ideas.hidden = true;
+      displayHome(false);
       const heading = match.services.length ? "Suggested services" : "No matching services";
       results.replaceChildren(el("h2", "subheading", heading),
         grid(match.services, "Try a different description or browse all specialists."));
@@ -218,7 +234,7 @@ export async function mountLive(me, controls) {
       if (!query || send.disabled) return;
       const brief = [match?.original, query].filter(Boolean).join("\n");
       send.disabled = prompt.readOnly = true;
-      ideas.hidden = true;
+      displayHome(false);
       note.textContent = "Finding specialists…";
       results.replaceChildren();
       try {
@@ -236,7 +252,7 @@ export async function mountLive(me, controls) {
           prompt.focus();
         } else {
           note.textContent = errorText(error);
-          ideas.hidden = !!match?.sessionId;
+          displayHome(!match?.sessionId);
         }
       } finally {
         prompt.readOnly = false;
@@ -616,6 +632,7 @@ export async function mountLive(me, controls) {
   async function route() {
     if (!view.isConnected) return;
     const current = ++version;
+    how.hidden = true;
     taskView = null;
     pause();
     const [section, key, extra] = (location.hash.slice(1) || "chat").split("/");

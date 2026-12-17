@@ -36,7 +36,7 @@ test("Production assets share one deterministic prefix across pages, imports and
   assert.match(read("landing.html"), /src="\/assets\/brand\//);
   for (const file of ["workspace-route.js", "guest/shell.js", "guest/workspace.js", "guest/workspace.css",
     "workspace/directory.js", "workspace/directory-api.js", "workspace/public-directory.js",
-    "workspace/directory.css", "landing-flight.js",
+    "workspace/directory.css", "workspace/introduction.js", "workspace/introduction.css", "landing-flight.js",
     "fonts/instrument-serif-italic.woff2", "vendor/marked.js"]) {
     assert.deepEqual(readFileSync(join(root, prefix, file)), readFileSync(join(root, file)));
   }

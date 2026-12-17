@@ -136,11 +136,9 @@ for (const outcome of ["load", "error"]) {
       assert.equal(url, "/api/auth/session");
       return session.promise;
     });
-    let visible;
+    let observed;
     window.IntersectionObserver = class {
-      constructor(callback) { visible = callback; }
-      observe(target) { assert.equal(target, document.querySelector(".flight canvas")); }
-      disconnect() {}
+      observe(target) { observed = target; }
     };
     const scripts = [];
     const append = document.head.append.bind(document.head);
@@ -161,9 +159,7 @@ for (const outcome of ["load", "error"]) {
     await next();
     assert.equal(scripts.length, 0);
     assert.equal(document.querySelectorAll('link[href*="/guest/"]').length, 1);
-    visible([{ isIntersecting: true }]);
-    assert.equal(scripts.length, 1);
-    assert.match(scripts.shift().src, /landing-flight.js$/);
+    assert.ok(observed && observed === document.querySelector(".flight canvas"));
     document.querySelector("[data-idea=design]").click();
     await next();
     assert.equal(scripts.length, 1);

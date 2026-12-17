@@ -195,7 +195,6 @@ function showView(offset){
   if(chat){
     if(offset==null&&thread().messages.length)scrollToReply(thread());
     else workspace.scrollTop=offset??0;
-    updateHowButton();
   }else{
     $('#page').scrollTop=offset||0;
     $('#view .tabs [aria-current]')?.scrollIntoView({inline:'nearest',block:'nearest'});
