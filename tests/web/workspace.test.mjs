@@ -10,7 +10,7 @@ const html = readFileSync(new URL("../../public/index.html", import.meta.url), "
 test("Authentication preserves task and management routes without carrying external URLs or drafts", () => {
   for (const route of ["#tasks", "#task/test_01", "#service/legacy%3A01", "#agents", "#settings/worker",
     "#settings/worker/new", "#settings/worker/routine", "#settings/worker/routine/agent-1", "#settings/worker/abc", "#settings/connection",
-    "#network/friends", "#network/workers", "#settings/profile", "#settings/sources", "#account", "#board"]) {
+    "#network/friends", "#network/workers", "#settings/privacy", "#settings/account", "#settings/sources/google", "#tasks/received", "#settings/profile", "#settings/sources", "#account", "#board"]) {
     assert.ok(isWorkspaceRoute(route), route);
   }
   for (const route of ["#task/test?draft=secret", "#settings/worker/../../me", "#network/member/../other",
@@ -43,6 +43,7 @@ async function member(t, respond) {
   });
   await mountLive(me, {
     workspace: $("workspace"), notice: $("notice"), reset() {},
+    api: async path => path === "/account/settings" ? { username:"sample", sessions:[] } : {},
     async manage(hash) { managed.push(hash); },
   });
   return { window, document, $, managed, calls };
@@ -54,6 +55,10 @@ test("Members navigate, configure and return to the same shell without guest ass
   assert.equal(document.querySelectorAll("#rail").length, 1);
   assert.equal($("tab-conversations"), null);
   assert.ok($("composer"));
+  assert.match(rail.textContent, /Dashboard/);
+  assert.ok(!$("main").querySelector(".identity"));
+  assert.ok($("view").querySelector('a[href="#agents/connect"]'));
+  assert.ok(rail.querySelector("footer button[aria-expanded]"));
   const go = async hash => {
     const routed = new Promise(resolve => window.addEventListener("hashchange", resolve, { once: true }));
     window.location.hash = hash;
@@ -71,7 +76,7 @@ test("Members navigate, configure and return to the same shell without guest ass
   const filter = $("view").querySelector(".task-filters button:last-child");
   filter.click();
   assert.equal(filter.getAttribute("aria-pressed"), "true");
-  assert.equal($("view").querySelector(".empty a").hash, "#settings/worker");
+  assert.equal($("view").querySelector(".empty a").hash, "#agents");
   await go("#account");
   assert.ok($("view").querySelector('a[href="#settings/sources"]'));
   assert.equal($("view").querySelector('a[href="#admin"]'), null);
@@ -86,8 +91,8 @@ for (const sameProvider of [true, false]) {
     let provider = "studio";
     const searches = [], contacts = [];
     const { window, document, $ } = await member(t, (url, options) => {
-      if (url === "/api/v1/directory/services") return Response.json({ services: [{
-        id: "edit", agent_id: provider, agent_name: provider, active: true,
+      if (url === "/api/v1/services") return Response.json({ services: [{
+        id: "edit", agent_id: provider, origin:"declared", agent_name: provider, active: true,
         name: "Audio", description: "Edit a trailer", tags: [],
       }] });
       if (url === "/api/v1/matching/sessions") {
@@ -152,10 +157,10 @@ test("Returning from sign-in rechecks the service and opens review without sendi
   const { saveDraft } = await import("../../public/workspace/directory.js");
   const service = { id: "math", providerId: "kiro", title: "Numbers", description: "Calculate" };
   const { window, document, calls } = await member(t, url => {
-    assert.equal(url, "/api/v1/directory/services");
+    assert.equal(url, "/api/v1/services");
     return Response.json({ services: [{
       id: service.id, name: service.title, agent_id: service.providerId,
-      agent_name: "Kiro Math", description: service.description, tags: [],
+      active:1, origin:"declared", agent_name: "Kiro Math", description: service.description, tags: [],
     }] });
   });
   saveDraft(service, "Please calculate the total");
@@ -165,7 +170,7 @@ test("Returning from sign-in rechecks the service and opens review without sendi
   assert.equal(document.querySelector("#view h1").textContent, "Review request");
   assert.match(document.querySelector(".review").textContent, /Please calculate the total/);
   assert.equal(document.querySelector("#view .primary").textContent, "Send request");
-  assert.ok(calls.some(([url]) => url === "/api/v1/directory/services"));
+  assert.ok(calls.some(([url]) => url === "/api/v1/services"));
   assert.ok(calls.every(([, method]) => method === "GET"));
   assert.equal(window.sessionStorage.getItem("hivelane-request-handoff"), null);
 });

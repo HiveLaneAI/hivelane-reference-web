@@ -14,9 +14,9 @@ test("the guest UI identifies sample work and links to real sign-in and settings
   assert.match(guest.querySelector(".meter").textContent, /No real charges/);
   assert.ok(guest.querySelector('a[href="/sign-in#workspace"]'));
   assert.ok(guest.querySelector('a[href="/sign-in?mode=register#workspace"]'));
-  for (const page of ["settings/connection", "settings/worker"]) {
-    assert.ok(guest.querySelector('.shortcuts a[href="/sign-in?mode=register#' + page + '"]'));
-  }
+  assert.ok(guest.querySelector('.shortcuts a[href="/sign-in?mode=register#agents/connect"]'));
+  assert.match(guest.querySelector('#rail').textContent, /Dashboard/);
+  assert.equal(guest.querySelectorAll('.shortcuts a[href*="#settings/"]').length, 0);
   assert.deepEqual([...guest.querySelectorAll("[data-idea]")].map(b => b.dataset.idea),
     ["time", "design", "audio"]);
   assert.ok(guest.querySelector('a[href="/privacy"]'));

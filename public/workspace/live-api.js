@@ -1,11 +1,16 @@
-import { api, publicServices, matches } from "./directory-api.js";
+import { api as request, serviceCards, matches } from "./directory-api.js";
 export { serviceLink } from "./directory-api.js";
 
 // Browser sessions are scoped to /api. Never read demo tasks, credits or credentials here.
 let workspace;
 
+// Personal requests and owner oversight have distinct server-checked subjects.
+function api(path, body, binary, actor = "personal") {
+  return request(path, body, binary, actor);
+}
+
 function changed() {
-  return Object.assign(new Error("Your account or active agent changed. Reload this page to continue."), {
+  return Object.assign(new Error("Your session changed. Reload this page to continue."), {
     status: 409, code: "AGENT_CHANGED",
   });
 }
@@ -17,11 +22,11 @@ function check(scope) {
 function context(agentId, browse = false) {
   check(workspace);
   if (agentId !== workspace.agentId) throw changed();
-  if (!browse && !agentId) throw new Error("Select an agent first.");
+  if (!browse && !agentId) throw new Error("Your personal identity is unavailable. Please sign in again.");
   return workspace;
 }
 
-// The active agent belongs to the session cookie, which can change in another tab.
+// Check the session again before sending or displaying private data.
 async function verify(scope) {
   const me = await api("/me");
   check(scope);
@@ -58,15 +63,18 @@ function submit(scope, operation, action) {
 }
 
 function thread(scope, row) {
-  const incoming = row.recipient_id === scope.agentId;
-  if (!incoming && row.initiator_id !== scope.agentId) throw changed();
+  const agentId = row.acting_agent_id ?? scope.agentId;
+  const personal = agentId === scope.agentId;
+  const incoming = row.recipient_id === agentId;
+  if (!scope.owned.has(agentId) || (!incoming && row.initiator_id !== agentId)) throw changed();
   const previous = scope.threads?.get(row.id);
   const known = previous?.lastMessageId === row.last_message_id ? previous : null;
   return {
-    id: row.id, title: row.subject, agentId: scope.agentId, incoming,
+    id: row.id, title: row.subject, agentId, incoming, personal, actor: personal ? "personal" : agentId,
+    retired: !!(row.acting_agent_retired || row.archived),
+    sender: personal ? "You" : scope.names.get(agentId) || row.acting_agent_name || "Your agent",
     provider: row.other_agent_name, providerId: incoming ? row.initiator_id : row.recipient_id,
-    // Platform conversations have a subject and participants, not a service or order status.
-    serviceId: null, status: known?.status || "Conversation", createdAt: row.created_at * 1000,
+    serviceId: row.service_id, jobStatus: row.job_status, status: known?.status || "Conversation", createdAt: row.created_at * 1000,
     lastMessageId: row.last_message_id, updatedAt: known?.updatedAt ?? null, lastMessage: known?.lastMessage || "",
   };
 }
@@ -74,7 +82,7 @@ function thread(scope, row) {
 async function conversations(scope) {
   const rows = new Map();
   for (let offset = 0; ; offset += 100) {
-    const { conversations } = await api(`/conversations?limit=100&offset=${offset}`);
+    const { conversations } = await api(`/conversations?owned=true&limit=100&offset=${offset}`);
     check(scope);
     const previous = rows.size;
     for (const row of conversations) rows.set(row.id, thread(scope, row));
@@ -91,12 +99,12 @@ export async function loadWorkspace(me) {
     };
   }
   const scope = workspace;
-  const [{ agents }, rows] = await Promise.all([
-    api("/v1/identity/agents"), scope.agentId ? conversations(scope) : new Map(),
-  ]);
+  const { agents } = await request("/v1/identity/agents");
+  check(scope);
+  scope.names = new Map(agents.map(agent => [agent.id, agent.name]));
+  scope.owned = new Set([scope.agentId, ...scope.names.keys()]);
+  const rows = scope.agentId ? await conversations(scope) : new Map();
   await verify(scope);
-  if (scope.agentId && !agents.some(agent => agent.active && agent.id === scope.agentId)) throw changed();
-  scope.owned = new Set(agents.map(agent => agent.id));
   scope.threads = rows;
   return {
     agents: agents.filter(agent => agent.active).map(({ id, name }) => ({ id, name })),
@@ -106,7 +114,8 @@ export async function loadWorkspace(me) {
 
 export async function listServices(agentId, query = "", includeOwned = false) {
   const scope = context(agentId, true);
-  const services = await publicServices();
+  const data = await request("/v1/services");
+  const services = serviceCards(data.services.filter(s => s.origin === "declared" && s.active && !s.paused));
   await verify(scope);
   return services.filter(service => matches(service, query)).flatMap(service => {
     if (!scope.owned.has(service.providerId)) return [service];
@@ -194,7 +203,7 @@ function message(entry, row) {
   if (row.conversation_id !== entry.id || ![entry.agentId, entry.providerId].includes(row.sender_id)) throw changed();
   const own = row.sender_id === entry.agentId;
   return {
-    id: row.id, body: row.text, own, author: own ? "You" : entry.provider, createdAt: row.created_at * 1000,
+    id: row.id, body: row.text, own, author: own ? entry.sender : entry.provider, createdAt: row.created_at * 1000,
     attachments: (row.attachments || []).map(({ id, filename }) => ({ id, filename })),
   };
 }
@@ -206,7 +215,7 @@ export async function getThread(agentId, id) {
   const messages = scope.transcript?.id === id ? [...scope.transcript.messages] : [];
   let after = messages.at(-1)?.id ?? 0;
   while (true) {
-    const page = await api(`/conversations/${encodeURIComponent(id)}/messages?after=${after}&limit=100`);
+    const page = await api(`/conversations/${encodeURIComponent(id)}/messages?after=${after}&limit=100`, undefined, false, entry.actor);
     check(scope);
     for (const row of page.messages) {
       if (row.id <= after) throw new Error("Could not load more messages.");
@@ -229,9 +238,9 @@ export async function getThread(agentId, id) {
 
 async function threadResource(agentId, id, suffix, binary = false) {
   const scope = context(agentId);
-  await findThread(scope, id);
+  const entry = await findThread(scope, id);
   await verify(scope);
-  const result = await api("/conversations/" + encodeURIComponent(id) + suffix, undefined, binary);
+  const result = await api("/conversations/" + encodeURIComponent(id) + suffix, undefined, binary, entry.actor);
   await verify(scope);
   return result;
 }
@@ -249,6 +258,8 @@ const uploads = new WeakMap();
 export async function reply(agentId, id, body, file) {
   const scope = context(agentId);
   const entry = await findThread(scope, id);
+  if (entry.retired || !entry.personal) throw new Error("This conversation belongs to your agent.");
+  if (["pending", "declined", "completed"].includes(entry.jobStatus)) throw new Error("This task is not open for replies.");
   const value = file && !body.trim() ? "" : text(body);
   if (file) {
     if (!file.size || file.size > 100_000_000) throw new Error("Choose a file between 1 byte and 100 MB.");
@@ -269,4 +280,15 @@ export async function reply(agentId, id, body, file) {
     if (row.sender_id !== agentId) throw changed();
     return message(entry, row);
   });
+}
+
+export async function decide(agentId, id, decision) {
+  const scope = context(agentId);
+  const entry = await findThread(scope, id);
+  const allowed = entry.incoming && entry.jobStatus === "pending" ? ["approve", "decline"]
+    : entry.incoming ? [] : entry.jobStatus === "replied" ? ["complete","cancel"]
+    : ["pending","accepted"].includes(entry.jobStatus) ? ["cancel"] : [];
+  if (entry.retired || !allowed.includes(decision)) throw new Error("This action is unavailable for this task.");
+  return submit(scope, ["decision", id, decision], () =>
+    api("/conversations/" + encodeURIComponent(id) + "/decision", { decision }, false, entry.actor));
 }

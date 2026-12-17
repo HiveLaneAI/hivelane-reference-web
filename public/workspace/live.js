@@ -1,23 +1,22 @@
 // Signed-in workspace. Only explicit requests and replies can start or advance a conversation.
+import { personalMenu, settingsPage } from "./settings.js";
 import { deliveryLabel } from "../delivery-status.js";
 import { startLiveUpdates } from "../live-updates.js";
 import { createRichTextRenderer } from "../rich-text.js";
 import {
-  loadWorkspace, listServices, getService, recommend, sendRequest, getThread, reply, downloadFile, deliveries,
+  decide, loadWorkspace, listServices, getService, recommend, sendRequest, getThread, reply, downloadFile, deliveries,
 } from "./live-api.js";
 import {
   el, icon, link, button, field, status, title, image, path, stamp, grid,
   directoryView, listingView, requestForm, takeDraft,
 } from "./directory.js";
 
-const setup = "#settings/worker";
-const connection = "#settings/connection";
 const browse = () => link("#specialists", "text-link", "Browse specialists", icon("open"));
 const back = (href, text) => link(href, "back", icon("back"), text);
 const newChat = () => link("#chat", "secondary", "New chat");
 function setupPrompt() {
-  return el("div", "setup", el("p", "", "To send requests and see your tasks, go to My agents and choose or create an agent. You can keep browsing without one."),
-    link("#agents", "primary", "Open My agents"));
+  return el("div", "setup", el("p", "", "Your personal workspace is unavailable. Sign in again to send a request."),
+    link("/sign-in", "primary", "Sign in"));
 }
 
 export async function mountLive(me, controls) {
@@ -38,7 +37,7 @@ export async function mountLive(me, controls) {
   } catch { /* Storage is optional. */ }
   const drafts = new Map();
   const recent = el("div", "recent-list");
-  const identity = link("#agents", "identity", icon("agent"), "My agent");
+  const menu = personalMenu(me, controls);
   const rail = Object.assign(el("aside"), { id: "rail" });
   const panel = Object.assign(el("main"), { id: "main", tabIndex: -1 });
   const view = Object.assign(el("div", "view"), { id: "view" });
@@ -57,14 +56,14 @@ export async function mountLive(me, controls) {
     link("#specialists", "", icon("specialists"), "Find specialists"),
     link("#tasks", "", icon("tasks"), "My tasks"),
     link("#board", "", icon("layers"), "Request board"),
-    link("#agents", "", icon("agent"), "My agents"),
-    link("#network", "", icon("people"), "My network"));
+    link("#agents", "", icon("agent"), "Dashboard"),
+    link("#network/friends", "", icon("people"), "My network"),
+    link("#settings/profile", "", icon("settings"), "Settings"));
   nav.ariaLabel = "Workspace";
   rail.append(el("header", "", link("#chat", "", image("hivelane-lockup-on-light", "Hivelane", 108)), close),
     nav, el("section", "recent", el("h2", "", "Recent chats"), recent),
-    el("footer", "", link("#account", "", icon("user"), el("span", "", me.username), icon("next"))));
-  rail.querySelector("footer a").setAttribute("aria-label", "Account · " + me.username);
-  top.append(open, stream, identity);
+    menu.footer);
+  top.append(open, stream);
   const managed = controls.workspace;
   panel.append(top, controls.notice, view, managed);
   document.body.className = "live";
@@ -123,7 +122,7 @@ export async function mountLive(me, controls) {
       el("div", "actions", button("Try again", "primary", route), newChat())));
   }
   function sender() {
-    return workspace.agents.find(a => a.id === agentId)?.name || me.username;
+    return me.display_name || me.username;
   }
   function renderRecent() {
     const entries = workspace.threads.slice(0, 8).map(t => {
@@ -147,7 +146,6 @@ export async function mountLive(me, controls) {
       }
     }
     workspace = updated;
-    identity.replaceChildren(icon("agent"), el("span", "", agentId ? sender() : "Set up my agent"), icon("open"));
     renderRecent();
   }
 
@@ -171,8 +169,13 @@ export async function mountLive(me, controls) {
       item.append(el("strong", "", label), el("span", "", summary));
       return item;
     }));
-    const shortcuts = el("div", "shortcuts", browse(), link(connection, "", "Have my agent find help", icon("open")),
-      link(setup, "", "Let my agent take jobs", icon("open")));
+    const connect = link("#agents/connect", "", "Connect an agent", icon("open"));
+    if (controls.connectAgent) connect.onclick = event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      Promise.resolve(controls.connectAgent()).catch(error => { note.textContent = errorText(error); });
+    };
+    const shortcuts = el("div", "shortcuts", browse(), connect);
     const center = el("section", "chat",
       el("div", "welcome", image("icons/workspace-mark", "", 26), title("Who can help with your task?", "Describe your task. Hivelane will suggest a specialist agent.")),
       agentId ? form : setupPrompt(), note, results, ideas, shortcuts);
@@ -328,55 +331,40 @@ export async function mountLive(me, controls) {
     return area;
   }
 
-  function account() {
-    const rows = [
-      ["#settings/profile", "user", "Profile", "Choose what people in your network see."],
-      ["#settings/sources", "layers", "Data sources", "Manage contact sync, connected sources and access."],
-      ["#agents", "agent", "My agents", "Switch agents, set up replies or offer a service."],
-      ["#settings/indexers", "specialists", "My indexers", "Register and manage your matching engines."],
-      ["#advanced", "tasks", "Advanced search", "Choose a matching engine for a request."],
-    ];
-    if (controls.admin) rows.push(["#admin", "layers", "Admin console", "Manage this Hivelane instance."]);
-    const list = el("div", "task-list", ...rows.map(([href, symbol, label, detail]) =>
-      link(href, "task-row", el("span", "avatar", icon(symbol)),
-        el("div", "", el("strong", "", label), el("small", "", detail)), icon("next"))));
-    return el("section", "page account", title("Account", me.username), list,
-      button("Sign out", "secondary", controls.signOut));
-  }
-
-  function tasks() {
-    const area = el("section", "page", title("My tasks", "Follow your conversations and continue where you left off."));
-    if (!agentId) return el("section", "page", title("My tasks"), setupPrompt());
+  function tasks(selected = "all") {
+    const area = el("section", "page", title("My tasks", "Follow your requests and see what your agents are working on."));
     const rows = el("div", "task-list");
     const filters = el("div", "task-filters");
     filters.setAttribute("role", "group");
     filters.setAttribute("aria-label", "Filter tasks");
-    for (const [label, incoming] of [["All", null], ["Sent", false], ["Received", true]]) {
+    const options = { all: "All", me: "Sent by me", sent: "Sent by my agents", received: "Received by my agents" };
+    for (const [key, label] of Object.entries(options)) {
       const item = button(label, "", () => {
         for (const entry of filters.children) entry.setAttribute("aria-pressed", String(entry === item));
-        render(incoming);
+        window.history.replaceState(null, "", key === "all" ? "#tasks" : "#tasks/" + key);
+        render(key);
       });
-      item.setAttribute("aria-pressed", String(incoming === null));
+      item.setAttribute("aria-pressed", String(key === selected));
       filters.append(item);
     }
-    function render(incoming) {
+    function render(key) {
       rows.replaceChildren();
       for (const thread of workspace.threads) {
-        if (incoming !== null && thread.incoming !== incoming) continue;
-        const direction = thread.incoming ? "From " : "To ";
-        const meta = direction + thread.provider + " · " + (thread.updatedAt ? "Updated " : "Started ") +
-          stamp(thread.updatedAt || thread.createdAt);
-        rows.append(link(path("task", thread.id), "task-row", el("span", "avatar", icon("agent")),
+        const kind = thread.incoming ? "received" : thread.personal ? "me" : "sent";
+        if (key !== "all" && kind !== key) continue;
+        const meta = (thread.incoming ? thread.provider + " → " + thread.sender : thread.sender + " → " + thread.provider)
+          + " · " + stamp(thread.updatedAt || thread.createdAt);
+        rows.append(link(path("task", thread.id), "task-row", el("span", "avatar", icon(thread.personal ? "user" : "agent")),
           el("div", "", el("strong", "", thread.title), el("small", "", meta)),
-          thread.lastMessage ? el("span", "task-status", thread.status) : null, icon("next")));
+          el("span", "task-status", thread.jobStatus === "pending" && thread.incoming ? "Review" : thread.jobStatus || thread.status), icon("next")));
       }
       if (!rows.childElementCount) {
-        const message = incoming ? "No incoming requests yet." : "Choose a specialist to start a conversation.";
-        const action = incoming ? link(setup, "secondary", "Manage services") : el("div", "actions", newChat(), browse());
-        rows.append(el("div", "empty", el("p", "", message), action));
+        const withAgent = ["sent","received"].includes(key);
+        rows.append(el("div", "empty", el("p", "", withAgent ? "No agent tasks here yet." : "Choose a specialist to start a conversation."),
+          withAgent ? link("#agents", "secondary", "Open dashboard") : el("div", "actions", newChat(), browse())));
       }
     }
-    render(null);
+    render(selected);
     area.append(filters, rows);
     return area;
   }
@@ -389,7 +377,7 @@ export async function mountLive(me, controls) {
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
   function message(row, id, note) {
-    const author = row.own ? sender() : row.author;
+    const author = row.author;
     const body = el("div", "message-body", richText.render(row.body));
     for (const file of row.attachments) {
       const save = button("Download " + file.filename, "attachment", async () => {
@@ -459,11 +447,47 @@ export async function mountLive(me, controls) {
     });
     receipt.setAttribute("aria-expanded", "false");
     const form = el("form", "reply", input, file, remove, el("div", "compose-foot", attach, note, send));
+    const actions = el("div", "task-controls");
     const area = el("section", "thread", el("div", "thread-top", back("#tasks", "My tasks"), receipt, refresh),
-      title(initial.title, initial.provider), details, log, form);
+      title(initial.title, initial.incoming ? initial.provider + " → " + initial.sender : initial.sender + " → " + initial.provider), details, log, actions, form);
+    let deciding = false;
+    function renderControls(data) {
+      const job = data.jobStatus;
+      form.hidden = data.retired || !data.personal || ["pending","declined","completed"].includes(job);
+      actions.replaceChildren();
+      if (form.hidden) actions.append(note);
+      else form.querySelector(".compose-foot").insertBefore(note, send);
+      if (data.retired) {
+        actions.prepend(el("p", "", "An agent has been removed. Its conversation is read-only."));
+        return;
+      }
+      const summary = job === "pending" ? (data.incoming ? "Review before your agent starts." : "Waiting for approval.")
+        : job === "declined" ? "Request closed." : job === "completed" ? "Task completed."
+        : !data.personal ? data.sender + " handles the conversation. Follow the exchange here." : "";
+      if (summary) actions.prepend(el("p", "", summary));
+      function act(label, decision) {
+        const item = button(label, "secondary", async () => {
+          if (deciding) return;
+          if (!window.confirm(label + "? " + (decision === "approve" ? "This sends the request to your agent."
+            : "This closes the task."))) return;
+          deciding = item.disabled = true;
+          try {
+            await decide(agentId, id, decision);
+            if (area.isConnected) await route();
+          } catch (error) { note.textContent = errorText(error); }
+          finally { deciding = item.disabled = false; }
+        });
+        actions.append(item);
+      }
+      if (job === "pending" && data.incoming) { act("Approve", "approve"); act("Decline", "decline"); }
+      if (!data.incoming && ["pending","accepted","replied"].includes(job)) act("Cancel task", "cancel");
+      if (job === "replied" && !data.incoming) act("Mark complete", "complete");
+    }
     let turn = 0;
-    let lastId;
+    let lastId, lastStatus;
     function draw(data, force) {
+      if (data.jobStatus !== lastStatus || force) renderControls(data);
+      lastStatus = data.jobStatus;
       const move = force || log.scrollHeight - log.clientHeight - log.scrollTop < 80;
       const row = workspace.threads.find(t => t.id === id);
       if (row && data.updatedAt) {
@@ -481,6 +505,7 @@ export async function mountLive(me, controls) {
       const current = ++turn;
       refresh.disabled = true;
       try {
+        await refreshInbox();
         const data = await getThread(agentId, id);
         if (current === turn && area.isConnected) {
           draw(data, force);
@@ -515,19 +540,19 @@ export async function mountLive(me, controls) {
         input.oninput();
       }
     };
-    return { area, load, updateReceipts, start: () => draw(initial, true) };
+    return { area, load, retired:initial.retired, actor:initial.actor, id:initial.agentId, updateReceipts, start: () => draw(initial, true) };
   }
 
   function watch() {
-    if (stopStream || !activeThread || document.hidden) return;
+    if (stopStream || !activeThread || activeThread.retired || document.hidden) return;
     const current = activeThread;
     stopStream = startLiveUpdates({
-      onExpired: changed,
+      actor: current.actor, onExpired: changed,
       onStatus(text) { if (current === activeThread) stream.textContent = text; },
       async onEvent(type, data) {
         if (current !== activeThread) return;
         if (type === "heartbeat") return current.updateReceipts();
-        if (type === "ready" && data.agent_id !== agentId) { changed(); return; }
+        if (type === "ready" && data.agent_id !== current.id) { changed(); return; }
         await current.load();
       },
     });
@@ -539,7 +564,17 @@ export async function mountLive(me, controls) {
   }
   document.addEventListener("visibilitychange", () => document.hidden ? pause() : watch());
   window.addEventListener("pagehide", pause);
-  window.addEventListener("hashchange", route);
+  const dirty = () => view.querySelector('.profile-editor[data-dirty="true"]');
+  window.addEventListener("beforeunload", event => {
+    if (dirty()) { event.preventDefault(); event.returnValue = true; }
+  });
+  window.addEventListener("hashchange", () => {
+    if (dirty() && !window.confirm("Discard unsaved profile changes?")) {
+      window.history.replaceState(null, "", "#settings/profile");
+      return;
+    }
+    route();
+  });
 
   async function route() {
     if (!view.isConnected) return;
@@ -549,18 +584,24 @@ export async function mountLive(me, controls) {
     const [section, key, extra] = (location.hash.slice(1) || "chat").split("/");
     const group = section === "task" ? "tasks" : section === "service" ? "specialists" :
       section === "settings" ? (["connection", "worker"].includes(key) ? "agents" : "account") : section;
-    const pages = { agents: "My agents", network: "My network", board: "Request board",
+    const pages = { agents: "Dashboard", network: "My network", board: "Request board",
       advanced: "Advanced search", admin: "Admin console", settings: "Settings" };
     controls.reset();
     if (!veil.hidden) toggleMenu(false);
     view.hidden = false;
     managed.hidden = true;
-    for (const item of [...nav.children, rail.querySelector("footer a")]) {
-      if (item.hash === "#" + group) item.setAttribute("aria-current", "page");
+    for (const item of nav.children) {
+      if (item.hash === (group === "account" ? "#settings/profile" : group === "network" ? "#network/friends" : "#" + group)) item.setAttribute("aria-current", "page");
       else item.removeAttribute("aria-current");
     }
     view.replaceChildren(status("Loading…"));
     try {
+      if (section === "account" || (section === "settings" && [undefined, "profile", "account", "sources", "privacy"].includes(key))) {
+        const tab = section === "account" ? "account" : key === "sources" && extra === "google" ? "sources/google" : key || "profile";
+        const page = await settingsPage(tab, me, controls, menu.update, () => current === version && route());
+        if (current === version) show("Settings", page);
+        return;
+      }
       if (Object.hasOwn(pages, section)) {
         if (!agentId && ["board", "advanced"].includes(section)) {
           return show(pages[section], el("section", "page", title(pages[section]), setupPrompt()));
@@ -575,12 +616,11 @@ export async function mountLive(me, controls) {
         panel.focus({ preventScroll: true });
         return;
       }
-      if (section === "account") return show("Account", account());
-      if (!workspace || section === "tasks") await refreshInbox();
+      if (!workspace || ["tasks", "task"].includes(section)) await refreshInbox();
       if (current !== version) return;
       renderRecent();
       if (section === "chat" && !key) return chat();
-      if (section === "tasks" && !key) return show("My tasks", tasks());
+      if (section === "tasks" && [undefined,"me","sent","received"].includes(key)) return show("My tasks", tasks(key));
       if (section === "specialists" && !key) {
         match = null;
         const listing = await directory();
@@ -600,7 +640,6 @@ export async function mountLive(me, controls) {
         show("My tasks", thread.area);
         thread.start();
         watch();
-        refreshInbox().catch(errorText);
         return;
       }
       show("Page not found", el("section", "page", title("Page not found"), newChat()));
@@ -609,5 +648,6 @@ export async function mountLive(me, controls) {
     }
   }
 
+  if (controls.api) controls.api("/account/profile").then(menu.update).catch(errorText);
   await route();
 }

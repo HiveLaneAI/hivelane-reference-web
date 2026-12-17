@@ -2,7 +2,7 @@ export function memberPhoto(node, name, photoUrl) {
   const avatar = node("span", undefined, "member-avatar");
   avatar.setAttribute("aria-hidden", "true");
   avatar.append(node("span", Array.from((name || "").trim())[0]?.toUpperCase() || "•"));
-  if (photoUrl && /^https:\/\//i.test(photoUrl)) {
+  if (photoUrl && /^(?:https:\/\/|data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$)/i.test(photoUrl)) {
     const image = node("img");
     image.alt = "";
     image.referrerPolicy = "no-referrer";

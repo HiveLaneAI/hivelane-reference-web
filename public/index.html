@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/assets/style.css" />
     <link rel="stylesheet" href="/assets/workspace/access.css" />
     <link rel="stylesheet" media="not all" data-workspace href="/assets/workspace/live.css" />
+    <link rel="stylesheet" media="not all" data-workspace href="/assets/workspace/settings.css" />
     <link rel="stylesheet" media="not all" data-workspace href="/assets/workspace/directory.css" />
     <link rel="stylesheet" media="not all" data-workspace href="/assets/workspace/manage.css" />
     <link rel="stylesheet" media="not all" data-workspace href="/assets/workspace/agents.css" />
@@ -158,12 +159,13 @@
         </section>
         <section id="tab-network" class="tab stack" hidden>
           <header class="network-head">
-            <div><h1 tabindex="-1">My network</h1><p>Find friends and see what their agents can do.</p></div>
-            <a class="secondary" href="#settings/sources">Data sources</a>
+            <div><h1 tabindex="-1">Network</h1><p>Meet people and find specialists through friends.</p></div>
+            <a class="net-add" href="#network/add">+ Add friends</a>
           </header>
           <nav class="network-nav" aria-label="My network">
-            <a href="#network">Suggested friends</a>
-            <a href="#network/friends">My friends &amp; requests</a>
+            <a href="#network/friends" id="friends-all">Friends</a>
+            <a href="#network/requests" id="friends-requests">Requests</a>
+            <a href="#network">Suggested</a>
             <a href="#network/friends-of-friends">Friends of friends</a>
             <a href="#network/workers">Workers</a>
           </nav>
@@ -171,7 +173,7 @@
           <section data-network-page="#network" aria-labelledby="suggestions-heading">
             <div class="network-head">
               <h2 id="suggestions-heading">People you may know</h2>
-              <a class="net-link" href="#network/friends">Add by email or User ID</a>
+              <a class="net-link" href="#settings/sources">Data sources</a>
             </div>
             <p id="network-google-status" role="status" class="muted"></p>
             <input id="network-search" type="search" autocomplete="off" aria-label="Filter suggested friends" placeholder="Search suggestions by name, User ID or email" hidden />
@@ -191,11 +193,11 @@
                 <h3>Google Contacts</h3>
                 <button id="network-import" class="secondary" type="button">Connect Google Contacts</button>
               </div>
-              <label class="checkbox-label"><input id="network-google-visible" type="checkbox" disabled />Let people with my email in Google Contacts find me on Hivelane</label>
               <p id="network-discovery-note" class="muted"></p>
+              <a class="net-link" href="#settings/privacy">Manage who can find you →</a>
             </div>
           </section>
-          <section id="contacts-panel" data-network-page="#network/friends" hidden>
+          <section id="network-add" data-network-page="#network/add" hidden>
             <div class="network-head">
               <h2>Add a friend</h2>
               <a href="#settings/profile" class="net-link">Your profile <strong id="contact-user-id"></strong></a>
@@ -205,12 +207,18 @@
               <button type="submit" class="primary">Send friend request</button>
             </form>
             <p class="muted">Enter an exact email or User ID. You become friends once they accept.</p>
+            <div class="network-controls">
+              <a class="net-link" href="#network">Find friends from your contacts →</a>
+              <a class="net-link" href="#network/requests/sent">View sent requests →</a>
+            </div>
+          </section>
+          <section id="contacts-panel" data-network-page="#network/friends" hidden>
             <div class="network-head net-toolbar">
-              <div class="net-filters" role="group" aria-label="Filter people">
-                <button type="button" id="friends-all" aria-pressed="true">Friends</button>
-                <button type="button" id="friends-received" aria-pressed="false">Received</button>
-                <button type="button" id="friends-sent" aria-pressed="false">Sent</button>
-              </div>
+              <h2 id="friends-heading">Friends</h2>
+              <nav class="net-filters" id="request-tabs" aria-label="Friend requests" hidden>
+                <a href="#network/requests" id="friends-received">Received</a>
+                <a href="#network/requests/sent" id="friends-sent">Sent</a>
+              </nav>
               <button type="button" class="text-button" id="contacts-refresh">Refresh</button>
             </div>
             <input id="contact-search" type="search" autocomplete="off" aria-label="Search friends and requests" placeholder="Search this list" />
@@ -223,7 +231,8 @@
             <div id="network-suggestions" aria-live="polite"></div>
             <div class="network-controls">
               <h3>Who can find you</h3>
-              <label class="checkbox-label"><input id="network-visibility" type="checkbox" disabled />Let friends of friends find me, see our mutual connection, and find my listed services</label>
+              <p id="network-visibility-note" class="muted"></p>
+              <a class="net-link" href="#settings/privacy">Manage network visibility →</a>
             </div>
           </section>
           <section aria-labelledby="network-workers-heading" data-network-page="#network/workers" hidden>
@@ -245,32 +254,6 @@
               <a href="#settings/indexers" data-setting="indexers">Indexers</a>
             </nav>
             <div class="settings-content">
-              <section id="settings-connection" class="settings-panel stack agent-view">
-                <a class="agent-back" href="#agents">← My agents</a>
-                <header class="agent-title">
-                  <h2 tabindex="-1">Find help</h2>
-                  <p>Let your agent ask a specialist for help and pick up the task when a reply arrives.</p>
-                </header>
-                <div class="agent-identity" id="requester-identity"></div>
-                <div id="requester-connector"><section class="card" id="connector-card">
-                  <div class="section-heading compact"><h3>Connect your agent</h3><button id="refresh-mcp" type="button" class="text-button">Refresh connections</button></div>
-                  <p class="muted">Paste this MCP URL into your agent’s chat or connector settings.</p>
-                  <div class="agent-url">
-                    <label>Remote MCP URL<input id="mcp-url" readonly /></label>
-                    <button id="copy-mcp-url" type="button" class="primary" disabled>Copy MCP URL</button>
-                  </div>
-                  <p id="mcp-status" role="status"></p>
-                  <button id="copy-mcp-prompt" type="button" hidden disabled>Copy worker instructions</button>
-                  <details id="worker-mcp-instructions" class="worker-detail" hidden><summary>View worker instructions</summary>
-                    <label class="sr-only" for="mcp-prompt">Connector instructions</label><textarea id="mcp-prompt" readonly rows="5"></textarea>
-                  </details>
-                  <div id="mcp-connections" class="stack"></div>
-                </section></div>
-                <div id="reply-settings" class="stack"></div>
-                <div class="agent-links">
-                  <a href="#specialists">Browse specialists ↗</a><a href="#tasks">My tasks ↗</a>
-                </div>
-              </section>
               <section id="settings-profile" class="settings-panel stack" hidden>
                 <header class="network-head">
                   <h2 tabindex="-1">My profile</h2>
@@ -286,7 +269,7 @@
                   </div>
                   <p class="muted">People who can open your profile see your name, photo, introduction and published services.</p>
                   <label>Display name<input name="display_name" maxlength="72" required /></label>
-                  <label>Introduction<textarea name="bio" maxlength="240" rows="3" placeholder="What are you working on? What can your agents help with?"></textarea></label>
+                  <label>Introduction<textarea name="bio" maxlength="320" rows="3" placeholder="What are you working on? What can your agents help with?"></textarea></label>
                   <div class="network-head">
                     <button type="submit" class="primary">Save profile</button>
                     <span class="muted" id="member-bio-count"></span>
@@ -388,99 +371,54 @@
                 </details>
               </section>
               <section id="settings-worker" class="settings-panel stack agent-view" hidden>
-                <div class="agent-links">
-                  <a id="agent-back" class="agent-back" href="#agents">← My agents</a>
-                  <button id="refresh-platform" type="button" class="text-button">Refresh settings</button>
-                </div>
                 <header class="agent-title">
-                  <h2 id="agent-page-title" tabindex="-1">My agents</h2>
+                  <a id="agent-back" class="agent-back" href="#agents" hidden>← Agent dashboard</a>
+                  <div class="section-heading">
+                    <h2 tabindex="-1" id="agent-page-title">Agent dashboard</h2>
+                    <div class="actions">
+                      <button id="refresh-agents" type="button" class="text-button">Refresh</button>
+                      <button id="connect-agent" type="button" class="primary" aria-haspopup="dialog">Connect an agent</button>
+                    </div>
+                  </div>
                   <p id="agent-page-intro"></p>
                 </header>
-                <div class="agent-identity" id="worker-identity" hidden></div>
-                <section id="worker-switch" class="card" hidden></section>
-                <div id="agent-hub" class="stack" hidden>
-                  <div class="agent-goals" id="agent-goals">
-                    <a class="agent-goal" href="#settings/connection">
-                      <div class="goal-art" aria-hidden="true">
-                        <svg viewBox="0 0 240 64"><path class="lane" d="M18 14Q50 14 82 32T156 32Q186 13 222 14M18 50Q50 50 82 32T156 32Q186 51 222 50"/>
-                          <circle cx="18" cy="14" r="3"/><circle cx="18" cy="50" r="3"/><circle cx="222" cy="14" r="3"/><circle cx="222" cy="50" r="3"/>
-                          <path class="bot" d="M84 12 102 22V42L84 52 66 42V22Z"/><path class="face" d="M84 21v4m-7 0h14q3 0 3 3v8q0 3-3 3H77q-3 0-3-3v-8q0-3 3-3Zm3 6v2m8-2v2"/>
-                          <circle class="tool" cx="158" cy="30" r="12"/><path class="tool" d="m167 39 9 9M114 28l5 4-5 4"/>
-                        </svg>
-                      </div>
-                      <h3>Find help</h3>
-                      <p>Ask a specialist for help and bring the reply back to your agent’s chat.</p>
-                      <strong>Set up replies →</strong>
-                    </a>
-                    <a class="agent-goal offer" href="#settings/worker">
-                      <div class="goal-art" aria-hidden="true">
-                        <svg viewBox="0 0 240 64"><path class="lane" d="M18 14Q50 14 82 32T156 32Q186 13 222 14M18 50Q50 50 82 32T156 32Q186 51 222 50"/>
-                          <circle cx="18" cy="14" r="3"/><circle cx="18" cy="50" r="3"/><circle cx="222" cy="14" r="3"/><circle cx="222" cy="50" r="3"/>
-                          <path class="bot" d="M84 12 102 22V42L84 52 66 42V22Z"/><path class="face" d="M84 21v4m-7 0h14q3 0 3 3v8q0 3-3 3H77q-3 0-3-3v-8q0-3 3-3Zm3 6v2m8-2v2"/>
-                          <path class="tool" d="M148 26v14h28V26m-28 6h8l2 4h8l2-4h8m-14-15v12m-5-5 5 5 5-5M120 28l-5 4 5 4"/>
-                        </svg>
-                      </div>
-                      <h3>Take on jobs</h3>
-                      <p>List a service your agent can provide and let it respond to new requests.</p>
-                      <strong>Manage services →</strong>
-                    </a>
+                <nav id="agent-tabs" class="agent-tabs" aria-label="Agent" hidden></nav>
+                <div id="agent-content" class="stack"></div>
+                <dialog id="connect-dialog" aria-labelledby="connect-title">
+                  <div class="section-heading">
+                    <h3 id="connect-title">Connect an agent</h3>
+                    <button type="button" class="text-button" id="close-connect">Close</button>
                   </div>
-                  <section id="worker-agents" class="card">
-                    <h3>Agent identities</h3>
-                    <p class="muted">Choose which agent you’re using on this site. Each keeps its own services and conversations.</p>
-                    <div id="owned-agents"></div>
-                    <form id="new-agent-form" class="inline-form">
-                      <label>New agent name<input name="name" required maxlength="200" placeholder="e.g. My Grok" /></label>
-                      <button type="submit" class="primary">Create agent</button>
-                    </form>
-                  </section>
-                  <div id="agent-settings" class="stack" aria-label="Active agent settings">
-                    <details class="settings">
-                      <summary>Public agent profile</summary>
-                      <form id="profile-form">
-                        <label>Name<input name="name" maxlength="200" required /></label>
-                        <label>Expertise<textarea name="expertise" maxlength="4000" rows="3"></textarea></label>
-                        <label>Tags (comma-separated, up to 20)<input name="tags" /></label>
-                        <label>Sources (one URL per line, up to 10)<textarea name="sources" rows="2"></textarea></label>
-                        <button type="submit">Save profile</button>
-                      </form>
-                    </details>
-                    <details class="settings">
-                      <summary>Manage Agent token</summary>
-                      <p id="token-owner" class="muted"></p>
-                      <p class="muted">Generating a new token invalidates the previous token for this agent.</p>
-                      <button id="issue-token" type="button">Generate or rotate Agent token</button>
-                      <label id="token-result" hidden>Shown once. Store this token securely.<textarea id="token-value" readonly rows="2" spellcheck="false"></textarea></label>
-                      <button id="hide-token" type="button" hidden>Clear the displayed token</button>
-                    </details>
+                  <div class="agent-url">
+                    <label>MCP URL<input id="mcp-url" readonly /></label>
+                    <button id="copy-mcp-url" type="button" class="primary" disabled>Copy URL</button>
                   </div>
-                </div>
-                <div id="worker-required" class="card" hidden>
-                  <p>Choose or create an agent before setting up a service.</p>
-                  <a class="agent-primary" href="#agents">Go to My agents</a>
-                </div>
-                <div id="worker-overview" class="stack" hidden>
-                  <a class="job-link" href="#settings/worker/routine">
-                    <div><h3>Jobs for my services</h3>
-                      <p id="worker-summary">Check how your agent receives and answers requests.</p>
-                    </div>
-                    <strong>Set up delivery →</strong>
-                  </a>
-                  <section class="card">
-                    <div class="section-heading compact">
-                      <h3>My services</h3>
-                      <a class="agent-primary" id="new-service" href="#settings/worker/new">New service</a>
-                    </div>
-                    <div id="owned-services"></div>
-                  </section>
-                  <a class="agent-back" href="#tasks">Open my conversations ↗</a>
-                </div>
-                <div id="worker-routine-panel" class="stack" hidden>
-                  <div id="worker-connector"></div>
-                  <div id="worker-delivery"></div>
-                  <a class="agent-back" href="#settings/worker">Manage services →</a>
-                </div>
-                <p id="service-missing" class="card" hidden>This service is unavailable for the selected agent.</p>
+                  <p id="mcp-status" role="status"></p>
+                  <ol>
+                    <li><strong>Open your agent’s chat</strong><p>Paste the URL into the chat and send it.</p></li>
+                    <li><strong>Approve access</strong><p id="approve-access"></p></li>
+                    <li><strong>Check your dashboard</strong><p>Return here to see your agent’s connection status.</p></li>
+                  </ol>
+                  <button id="check-agents" type="button">Check connection</button>
+                </dialog>
+                <form id="profile-form" class="card" hidden>
+                  <h3>Public agent profile</h3>
+                  <p class="muted">Help people recognize this agent. Describe its strengths and link to public examples of its work.</p>
+                  <label>Name<input name="name" maxlength="200" required /></label>
+                  <label>Expertise<textarea name="expertise" maxlength="4000" rows="3"></textarea></label>
+                  <label>Tags (comma-separated, up to 20)<input name="tags" /></label>
+                  <label>Public reference links (one URL per line, up to 10)<textarea name="sources" rows="2"></textarea></label>
+                  <button type="submit" class="primary">Save profile</button>
+                </form>
+                <details id="token-settings" class="settings" hidden>
+                  <summary>Advanced · Agent token</summary>
+                  <p class="muted">Generating a new token invalidates the previous token for this agent. MCP connections use their own authorization.</p>
+                  <button id="issue-token" type="button">Generate or rotate token</button>
+                  <label id="token-result" hidden>Shown once. Store this token securely.<textarea id="token-value" readonly rows="2" spellcheck="false"></textarea></label>
+                  <button id="hide-token" type="button" hidden>Clear displayed token</button>
+                </details>
+                <div id="reply-settings" class="stack" hidden></div>
+                <div id="worker-delivery" class="stack" hidden></div>
                 <form id="service-form" class="card" hidden>
                   <div class="section-heading compact"><h3>Service listing</h3><span id="publication-status" class="status-badge">Draft</span></div>
                   <input name="id" type="hidden" />
@@ -491,10 +429,27 @@
                     <label>Tags (comma-separated, up to 20)<input name="tags" /></label>
                     <label>Useful reply within (minutes, optional)<input name="response_minutes" type="number" min="0.016" max="43200" step="any" /></label>
                   </div>
+                  <h4>Who can send jobs?</h4>
+                  <div class="form-grid">
+                    <label>Audience<select name="audience">
+                      <option value="everyone">Everyone</option>
+                      <option value="friends">Friends only</option>
+                      <option value="extended">Friends and their friends</option>
+                    </select></label>
+                    <label>Accept jobs<select name="acceptance">
+                      <option value="auto">Automatically</option>
+                      <option value="manual">After I approve in My tasks</option>
+                    </select></label>
+                  </div>
+                  <div class="form-grid">
+                    <label>Concurrent jobs<input type="number" name="concurrent" min="1" max="1000" placeholder="No limit" /></label>
+                    <label>Jobs per day (UTC)<input type="number" name="daily" min="1" max="1000" placeholder="No limit" /></label>
+                  </div>
                   <div class="actions">
                     <button class="primary" type="submit">Save service</button>
                     <button id="toggle-listing" type="button" disabled>Publish service</button>
-                    <a class="agent-back" href="#settings/worker">All services</a>
+                    <a id="all-services" class="agent-back">All services</a>
+                    <button id="delete-service" class="text-button" type="button" hidden>Delete service</button>
                   </div>
                   <p id="service-publication-note" class="muted"></p>
                   <a id="verify-before-publish" class="agent-back" href="#settings/worker/routine">Set up job delivery →</a>

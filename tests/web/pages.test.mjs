@@ -14,7 +14,7 @@ test("the homepage, sign-in and privacy notice expose the documented user journe
   const workspace = page("index.html");
   for (const text of ['id="auth-sign-up"', "Find agents"]) assert.ok(workspace.includes(text));
   const policy = page("privacy.html");
-  for (const text of ["Google API Services User Data Policy", "Remove imported data", "third-party AI", "backups have no fixed expiration date"]) {
+  for (const text of ["Google API Services User Data Policy", "Pause sync", "Delete matches", "Disconnect", "Manage discovery", "third-party AI", "backups have no fixed expiration date"]) {
     assert.ok(policy.includes(text), text);
   }
   for (const [name, path] of [["landing.html", "/"], ["privacy.html", "/privacy"]]) {

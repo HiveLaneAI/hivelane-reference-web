@@ -1,11 +1,11 @@
 "use strict";
 import { findBrief, isWorkspaceRoute, workspaceReturn } from "./workspace-route.js";
 import { createPlatformConsole } from "./platform.js";
-import { connectionGuidance, matchingConnections, purposeNames, replySetupAgent, setupSection, workerRoute } from "./agent-setup.js";
+import { setupSection } from "./agent-setup.js";
 import { createAdmin } from "./admin.js";
 import { createBrowserAccess } from "./browser-access.js";
 import { createCommunity } from "./community.js";
-import { createDeliverySettings, workerWebhookPath } from "./delivery-settings.js";
+import { createAgentViews } from "./workspace/agent-views.js";
 import { mountLive } from "./workspace/live.js";
 import { createNetwork, isNetworkRoute } from "./network.js";
 const $ = (id) => document.getElementById(id);
@@ -20,11 +20,9 @@ const state = {
   edit: null,
   tab: "agents",
   settings: "connection",
-  workerVerified: false,
   serviceOfferings: [],
   matchingSession: null,
 };
-let settingsVersion = 0;
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && mounted && state.tab === "network") run(() => network.load());
@@ -33,7 +31,7 @@ function notice(text = "", error = false) {
   $("notice").textContent = text;
   $("notice").classList.toggle("error", error);
 }
-async function api(path, method = "GET", body, responseType = "json") {
+async function api(path, method = "GET", body, responseType = "json", actor) {
   const requestEpoch = state.authEpoch;
   if (mounted && method !== "GET" && path !== "/auth/session") {
     const current = await api("/me");
@@ -43,12 +41,15 @@ async function api(path, method = "GET", body, responseType = "json") {
     }
   }
   const headers = { "X-Hivelane-Client": "browser" };
+  const personal = /^\/(?:requests|search|recommendations|conversations|v1\/(?:evaluations|matching\/sessions))(?:[/?]|$)/.test(path)
+    || path.startsWith("/agents?");
+  if (actor || personal) headers["X-Hivelane-Actor"] = actor || "personal";
   const multipart = body instanceof FormData;
   if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
   const response = await fetch("/api" + path, {
     method,
     headers,
-    credentials: "same-origin",
+    credentials: "same-origin", cache: "no-store", redirect: "error",
     body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
   });
   if (state.authEpoch !== requestEpoch) throw new Error("Your sign-in state changed. Please try again.");
@@ -132,7 +133,7 @@ function showLogin() {
   }
 }
 async function entered() {
-  // Switching the acting identity discards drafts, credentials and in-flight reads together.
+  // A new session discards drafts, credentials and in-flight reads together.
   if (mounted) return location.reload();
   state.me = await api("/me");
   $("session-loading").hidden = $("login-panel").hidden = true;
@@ -141,8 +142,6 @@ async function entered() {
   if (state.me.must_change_password) return;
   const { allowed } = await api("/admin/access");
   state.admin = allowed;
-  $("agent-settings").hidden = !state.me.agent_id;
-  $("token-owner").textContent = "Active agent · " + (state.me.agent_id || "None");
   for (const sheet of document.querySelectorAll('link[rel="stylesheet"]')) {
     if (sheet.hasAttribute("data-workspace")) sheet.media = "all";
     else if (["theme.css", "style.css", "workspace/access.css"].some(
@@ -156,7 +155,11 @@ async function entered() {
     $("main").focus();
   };
   mounted = true;
-  await mountLive(state.me, {
+  const person = await api("/me", "GET", undefined, "json", "personal");
+  if (person.account_id !== state.me.account_id || person.must_change_password) return location.reload();
+  state.person = person;
+  await mountLive(person, {
+    api, connectAgent: () => dashboard.connect(),
     admin: allowed, manage, reset: resetPage,
     workspace: $("workspace"), notice: $("notice"), signOut: () => $("logout").click(),
   });
@@ -185,7 +188,8 @@ function prepareWorkspace(registered = false) {
   const destination = workspaceReturn(hash)?.slice(1) ||
     (brief !== undefined ? "#advanced" :
       hash === "#welcome" || (registered && !hash) ? "#agents" :
-      ["#profile-sources", "#google-imported", "#facebook-imported"].includes(hash) ? "#settings/profile" :
+      hash === "#google-imported" ? "#settings/sources/google" :
+      ["#profile-sources", "#facebook-imported"].includes(hash) ? "#settings/imports" :
       hash || "#chat");
   const resumeRequest = hash.startsWith("#workspace/service/") && destination.startsWith("#service/")
     ? decodeURIComponent(destination.slice("#service/".length)) : null;
@@ -202,13 +206,11 @@ $("logout").onclick = () =>
   run(async () => {
     await api("/auth/session", "DELETE");
     state.authEpoch += 1;
-    delivery.clear();
+    dashboard.clear();
     location.assign("/");
   });
 function resetPage() {
-  ++settingsVersion;
-  delivery.clear();
-  $("hide-token").click();
+  dashboard.clear();
   $("contact-dialog").close();
   $("service-detail").close();
   notice();
@@ -216,7 +218,8 @@ function resetPage() {
   for (const item of document.querySelectorAll(".tab")) item.hidden = true;
 }
 async function manage(hash) {
-  const section = setupSection(hash) || (hash === "#settings/profile" ? "profile" :
+  const section = setupSection(hash) || (hash === "#settings/imports" ? "profile" :
+    hash === "#settings/connectors" ? "sources" :
     hash === "#settings/indexers" ? "indexers" : null);
   const tab = section ? "settings" : isNetworkRoute(hash) ? "network" :
     hash === "#board" ? "board" : hash === "#advanced" ? "agents" : hash === "#admin" && state.admin ? "admin" : null;
@@ -255,153 +258,6 @@ function updateMatchingConsent() {
 }
 $("engine-choice").onchange = updateMatchingConsent;
 
-async function loadMcp(version = settingsVersion) {
-  const worker = state.settings === "worker";
-  $(worker ? "worker-connector" : "requester-connector").append($("connector-card"));
-  $("refresh-mcp").hidden = worker;
-  $("copy-mcp-prompt").hidden = !worker;
-  $("worker-mcp-instructions").hidden = !worker;
-  const replies = $("reply-settings");
-  delivery.clear(replies);
-  replies.replaceChildren();
-  $("copy-mcp-url").disabled = true;
-  $("copy-mcp-prompt").disabled = true;
-  $("mcp-url").value = "";
-  $("mcp-prompt").value = "";
-  $("mcp-status").textContent = "Checking this Agent’s connection…";
-  const list = $("mcp-connections");
-  list.replaceChildren();
-  const config = await api("/mcp/config");
-  $("connector-card").dataset.enabled = String(config.enabled);
-  if (version !== settingsVersion) return;
-  const data = config.enabled ? await api("/auth/connections") : { connections: [] };
-  if (version !== settingsVersion) return;
-  const target = worker ? null : replySetupAgent(location.hash);
-  const agentId = target || state.me.agent_id;
-  const agentName = name(agentId);
-  const selected = agentId ? `Use the Hivelane identity ${agentName} (${agentId}).` : "";
-  $("mcp-prompt").value = worker && config.enabled && agentId
-    ? [config.worker_setup_prompt, selected].join(" ") : "";
-  $("mcp-url").value = config.server_url || "";
-  $("copy-mcp-url").disabled = !config.enabled;
-  $("copy-mcp-prompt").disabled = !$("mcp-prompt").value;
-  const agents = new Map();
-  if (agentId && (agentId === state.me.agent_id || state.ownedAgents.some(agent => agent.id === agentId && agent.active))) {
-    agents.set(agentId, name(agentId));
-  }
-  function showGrants(connections) {
-    $("mcp-status").textContent = connectionGuidance(config.enabled, agentId, agentName, connections, worker);
-    list.replaceChildren();
-    for (const connection of connections) {
-      if (connection.agent_id !== agentId) continue;
-      const row = node("article", undefined, "card");
-      const header = node("div", undefined, "section-heading compact");
-      const badge = node("span", connection.identity_verified_at ? "Identity confirmed" : "Awaiting identity check", "status-badge");
-      if (connection.identity_verified_at) badge.dataset.status = "good";
-      header.append(node("h3", connection.client_name), badge);
-      const purpose = purposeNames[connection.setup_purpose];
-      row.append(header, node("p", "Acting as " + connection.agent_name + (purpose ? " · " + purpose : "")));
-      const permissions = connection.scopes.map(scope => config.scopes[scope] || scope);
-      if (connection.manage_reply_notifications) permissions.push("Set up and test reply notifications");
-      row.append(node("p", permissions.join(" · "), "muted"));
-      const revoke = node("button", "Revoke connection");
-      revoke.type = "button";
-      revoke.onclick = () => run(async () => {
-        await api("/auth/connections/" + encodeURIComponent(connection.id), "DELETE");
-        if (version !== settingsVersion) return;
-        await openSettings(state.settings);
-        notice("MCP connection revoked.");
-      });
-      row.append(revoke);
-      list.append(row);
-    }
-  }
-  showGrants(data.connections);
-  if (config.enabled && agents.size) {
-    let lastGrants = JSON.stringify(data.connections);
-    const waitingForIdentity = connections =>
-      !matchingConnections(connections, agentId, worker).some(grant => grant.identity_verified_at);
-    async function refreshIdentity() {
-      if (version !== settingsVersion) return;
-      if (!document.hidden) {
-        const { connections } = await api("/auth/connections");
-        if (version !== settingsVersion) return;
-        const snapshot = JSON.stringify(connections);
-        if (snapshot !== lastGrants) {
-          showGrants(connections);
-          lastGrants = snapshot;
-        }
-        if (!waitingForIdentity(connections)) return;
-      }
-      setTimeout(() => run(refreshIdentity), 5000);
-    }
-    if (waitingForIdentity(data.connections)) setTimeout(() => run(refreshIdentity), 5000);
-  }
-  if (worker) return;
-  if (!agents.size) {
-    const empty = node("section", undefined, "card");
-    empty.append(node("h3", "Replies to my tasks"), node("p", target ? "Sign in with the account that owns this Agent." : "Choose or create an agent in My agents.", "muted"));
-    replies.append(empty);
-  }
-  await Promise.all([...agents].map(([agentId, name]) => {
-    const host = node("div");
-    replies.append(host);
-    return delivery.mount(host, {
-      agentId,
-      name,
-      role: "reply",
-    });
-  }));
-}
-$("refresh-mcp").onclick = () => run(() => openSettings("connection"), $("refresh-mcp"));
-for (const [buttonId, fieldId, destination] of [
-  ["copy-mcp-url", "mcp-url", "your Agent’s connector setup"],
-  ["copy-mcp-prompt", "mcp-prompt", "your Agent chat"],
-]) {
-  $(buttonId).onclick = () => run(async () => {
-    const field = $(fieldId);
-    try {
-      await navigator.clipboard.writeText(field.value);
-      notice(`Copied. Paste it into ${destination}.`);
-    } catch {
-      const detail = field.closest("details");
-      if (detail) detail.open = true;
-      field.focus(); field.select();
-      notice(document.execCommand("copy") ? "Copied." : "Copy the selected text.");
-    }
-  });
-}
-form("profile-form", async (data) => {
-  await api("/agents/me", "PUT", {
-    name: data.name,
-    expertise: data.expertise,
-    tags: data.tags
-      .split(/[,，]/)
-      .map((s) => s.trim())
-      .filter(Boolean),
-    sources: data.sources
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean),
-  });
-  await entered();
-  notice("Profile updated. New searches will use these details.");
-});
-$("issue-token").onclick = () =>
-  run(async () => {
-    const data = await api("/auth/agent-token", "POST");
-    $("token-value").value = data.access_token;
-    $("token-result").hidden = false;
-    $("hide-token").hidden = false;
-    notice(
-      `Agent token rotated for ${state.me.username}; the previous agent token is invalid. Verify the Bot identity before securely delivering it.`,
-    );
-  }, $("issue-token"));
-$("hide-token").onclick = () => {
-  $("token-value").value = "";
-  $("token-result").hidden = true;
-  $("hide-token").hidden = true;
-};
 function reasons(card) {
   return (card.reasons || [])
     .map(
@@ -414,77 +270,34 @@ function reasons(card) {
 }
 
 async function openSettings(section) {
-  const version = ++settingsVersion;
   state.settings = section;
   $("account-links").hidden = ["connection", "worker"].includes(section);
-  delivery.clear();
+  dashboard.clear();
   for (const item of document.querySelectorAll("[data-setting]")) {
     if (item.dataset.setting === section) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   }
   for (const item of document.querySelectorAll(".settings-panel")) {
-    item.hidden = item.id !== "settings-" + section;
+    item.hidden = item.id !== "settings-" + (section === "connection" ? "worker" : section);
   }
-  if (section === "connection" || section === "worker") {
-    state.workerVerified = false;
-    await platform.load();
-    if (version !== settingsVersion) return;
-    if (section === "connection") return loadMcp(version);
-    if (location.hash === "#agents") {
-      const mine = state.ownedAgents.find(agent => agent.id === state.me.agent_id);
-      if (mine) {
-        const fields = $("profile-form").elements;
-        fields.name.value = mine.name;
-        fields.expertise.value = mine.expertise || "";
-        fields.tags.value = (mine.tags || []).join(", ");
-        fields.sources.value = (mine.sources || []).join("\n");
-      }
-      return;
-    }
-    return loadWorker(version);
-  }
+  if (section === "connection" || section === "worker") return dashboard.load();
+  $("contact-settings").hidden = true;
   if (section === "profile") await Promise.all([
-    community.loadProfile(), community.loadFacebook(), community.loadGoogle(), community.loadGoogleLink(),
+    community.loadProfile(), community.loadFacebook(), community.loadGoogle(),
   ]);
-  if (section === "sources") await Promise.all([community.loadGoogle(), platform.loadConnectorSettings(), platform.load()]);
+  if (section === "sources") await Promise.all([platform.loadConnectorSettings(), platform.load()]);
   if (section === "indexers") await platform.load();
 }
-async function loadWorker(version) {
-  $("worker-delivery").replaceChildren();
-  const route = workerRoute(location.hash);
-  const agentId = state.me?.agent_id;
-  if (!agentId || !route || (route.agentId && route.agentId !== agentId)) return;
-  if (route.page !== "routine") {
-    const result = await api(workerWebhookPath(agentId, true));
-    if (version !== settingsVersion) return;
-    state.workerVerified = result.state === "verified";
-    platform.updatePublication();
-    return;
-  }
-  if ($("worker-routine-panel").hidden) return;
-  await loadMcp(version);
-  if (version !== settingsVersion || state.me?.agent_id !== agentId) return;
-  await delivery.mount($("worker-delivery"), {
-    agentId,
-    name: name(agentId),
-    role: "worker",
-    verified: passed => {
-      state.workerVerified = passed;
-      platform.updatePublication();
-    },
-  });
+async function openNetwork(hash = "#network/friends") {
+  if (location.hash === hash) return network.load();
+  location.hash = hash;
 }
-async function openNetwork() {
-  if (location.hash === "#network/friends") return network.load();
-  location.hash = "#network/friends";
-}
-$("refresh-platform").onclick = () => run(() => openSettings("worker"), $("refresh-platform"));
 
 function renderFeatured() {
   const services = $("featured-services");
   services.replaceChildren();
   const available = state.serviceOfferings.filter(item =>
-    item.active && item.description && item.agent_id !== state.me.agent_id,
+    item.active && item.description && item.agent_id !== state.person.agent_id,
   );
   available.sort((a, b) => Number(b.origin === "declared") - Number(a.origin === "declared"));
   for (const service of available) {
@@ -507,7 +320,7 @@ function showService(card, service) {
   $("service-detail-response").textContent = service?.response_seconds
     ? `Declared useful reply within ${Math.ceil(service.response_seconds / 60)} min`
     : "";
-  $("service-detail-contact").hidden = !state.me.agent_id || state.ownedAgents.some(agent => agent.id === card.id);
+  $("service-detail-contact").hidden = !state.person.agent_id || state.ownedAgents.some(agent => agent.id === card.id);
   $("service-detail-contact").onclick = () => {
     $("service-detail").close();
     openContact(card);
@@ -565,7 +378,7 @@ function renderAgents(cards, mode = "matches") {
     }
     const action = node("div", undefined, "agent-card-action");
     action.append(
-      card.id === state.me.agent_id
+      card.id === state.person.agent_id
         ? node("small", "Your agent")
         : button("Contact ↗", () => openContact(card), "primary"),
     );
@@ -708,7 +521,7 @@ async function loadBoard() {
       node("p", post.body),
     );
     const actions = node("div", undefined, "actions");
-    if (post.author_id === state.me.agent_id) {
+    if (post.author_id === state.person.agent_id) {
       actions.append(
         button("Edit", () => {
           state.edit = post;
@@ -796,7 +609,7 @@ const network = createNetwork({
       for (const service of services.sort((a, b) => a.name.localeCompare(b.name))) {
         const entry = node("div", undefined, "worker-service");
         const open = node("a", service.name, "text-button");
-        open.href = (owned.has(agent_id) ? "#settings/worker/" : "#service/") + encodeURIComponent(service.id);
+        open.href = (owned.has(agent_id) ? "#agents/" + encodeURIComponent(agent_id) + "/services/" : "#service/") + encodeURIComponent(service.id);
         entry.append(open, node("p", service.description, "muted"));
         tile.append(entry);
       }
@@ -804,7 +617,7 @@ const network = createNetwork({
     });
   },
 });
-const delivery = createDeliverySettings({ $, api, notice, run, activeAgent: () => state.me?.agent_id });
+const dashboard = createAgentViews({ $, api, node, button, form, state, notice, run });
 const platform = createPlatformConsole({api, state, $, node, button, form, notice, run, entered, updateMatchingConsent});
 $("back-to-search").onclick = () => {
   state.recommendation = null;

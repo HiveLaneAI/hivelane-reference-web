@@ -1,10 +1,29 @@
 // Keep route checks independent of the views. The homepage needs them before sign-in.
 export function replySetupAgent(hash) {
-  return /^#settings\/connection\/([a-zA-Z0-9_.~-]{1,128})$/.exec(hash)?.[1] || null;
+  const id = /^#settings\/connection\/([a-zA-Z0-9_.~-]{1,128})$/.exec(hash)?.[1] || null;
+  return id === "." || id === ".." ? null : id;
 }
 
 export function workerRoute(hash) {
   if (hash === "#agents") return { page: "agents" };
+  if (hash === "#agents/connect") return { page: "connect" };
+  if (hash.startsWith("#agents/")) {
+    const [, agentId, section, detail, extra] = hash.split("/");
+    if (!/^[a-zA-Z0-9_.~-]{1,128}$/.test(agentId) || [".", "..", "connect"].includes(agentId) || extra !== undefined) return null;
+    if (section === undefined) return { page: "overview", agentId };
+    if (detail === undefined && ["profile", "connection", "activity", "services"].includes(section)) {
+      return { page: section, agentId };
+    }
+    if (section === "services" && detail) {
+      if (detail === "new") return { page: "editor", agentId };
+      if (/^[A-Za-z0-9_-]{1,128}(?:(?::|%3[Aa])[A-Za-z0-9_-]{1,128})?$/.test(detail)) {
+        return { page: "editor", agentId, id: decodeURIComponent(detail) };
+      }
+    }
+    if (section === "enable" && ["requester", "worker"].includes(detail)) return { page: section, agentId, role: detail };
+    if (section === "activity" && ["sent", "received"].includes(detail)) return { page: section, agentId, filter: detail };
+    return null;
+  }
   if (hash === "#settings/worker") return { page: "services" };
   if (hash === "#settings/worker/new") return { page: "editor" };
   if (hash === "#settings/worker/routine") return { page: "routine" };
@@ -21,7 +40,8 @@ export function setupSection(hash) {
   return null;
 }
 
-const networkRoutes = ["#network", "#network/friends", "#network/friends-of-friends", "#network/workers"];
+const networkRoutes = ["#network", "#network/friends", "#network/friends-of-friends", "#network/workers",
+  "#network/add", "#network/requests", "#network/requests/sent"];
 
 export function networkMember(hash) {
   return /^#network\/member\/([a-z0-9][a-z0-9_.-]{2,63})$/.exec(hash)?.[1];
@@ -43,7 +63,8 @@ export function findBrief(hash) {
 }
 
 const pages = new Set(["#chat", "#specialists", "#tasks", "#board", "#account", "#advanced",
-  "#admin", "#settings/indexers", "#settings/profile"]);
+  "#tasks/me", "#tasks/sent", "#tasks/received", "#settings", "#settings/account", "#settings/privacy",
+  "#settings/sources/google", "#settings/imports", "#settings/connectors", "#admin", "#settings/indexers", "#settings/profile"]);
 
 export function isWorkspaceRoute(hash) {
   if (typeof hash !== "string" || !hash.startsWith("#")) return false;

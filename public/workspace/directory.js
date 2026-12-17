@@ -1,6 +1,7 @@
 import { matches, serviceLink } from "./directory-api.js";
 
 const paths = {
+  settings: "M4 7h5m4 0h7M4 17h9m4 0h3M9 7a2 2 0 1 0 4 0a2 2 0 0 0-4 0m4 10a2 2 0 1 0 4 0a2 2 0 0 0-4 0",
   chat: "M4 12h16M12 4v16",
   specialists: "M9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M10.6 7.6l-4 7.6m6.8-7.6 4 7.6M8 18h8",
   tasks: "M7 4h10q3 0 3 3v10q0 3-3 3H7q-3 0-3-3V7q0-3 3-3Zm1 8 3 3 5-6",

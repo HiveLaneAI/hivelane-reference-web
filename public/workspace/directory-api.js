@@ -1,6 +1,7 @@
-export async function api(path, body, binary = false) {
+export async function api(path, body, binary = false, actor) {
   const multipart = body instanceof FormData;
   const headers = { "X-Hivelane-Client": "browser" };
+  if (actor) headers["X-Hivelane-Actor"] = actor;
   if (body && !multipart) headers["Content-Type"] = "application/json";
   const response = await fetch("/api" + path, {
     method: body ? "POST" : "GET",
@@ -15,6 +16,7 @@ export async function api(path, body, binary = false) {
       : "Hivelane could not complete the request. Try again.";
     throw Object.assign(new Error(message), { status: response.status });
   }
+  if (response.status === 204) return null;
   return binary ? response.blob() : response.json();
 }
 
@@ -24,6 +26,10 @@ export function serviceLink(serviceId) {
 
 export async function publicServices() {
   const { services } = await api("/v1/directory/services");
+  return serviceCards(services);
+}
+
+export function serviceCards(services) {
   return services.filter(row => row.active !== 0 && row.active !== false).map(row => ({
     id: row.id, title: row.name, description: row.description,
     provider: row.agent_name, providerId: row.agent_id, tags: row.tags,
