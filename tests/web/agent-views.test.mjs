@@ -3,25 +3,31 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { JSDOM } from "jsdom";
 import { setupSection, workerRoute } from "../../public/agent-setup.js";
-import { createPlatformConsole } from "../../public/platform.js";
 import { createDeliverySettings } from "../../public/delivery-settings.js";
 
 const html = readFileSync(new URL("../../public/index.html", import.meta.url), "utf8");
+import { createAgentViews } from "../../public/workspace/agent-views.js";
 
-function fixture(t, hash = "#agents", active = "a") {
+function fixture(t, hash = "#agents") {
   const dom = new JSDOM(html, { url: "https://hive.test/app" + hash });
-  t.after(() => dom.window.close());
   const { window } = dom;
   const $ = id => window.document.getElementById(id);
-  const state = { me: { account_id: "owner", agent_id: active }, workerVerified: false, authEpoch: 0 };
-  const me = { ...state.me };
-  const agents = active ? [{ id: "a", name: "My agent", active: true }] : [];
-  const services = [];
-  const writes = [];
-  let job;
+  const state = { me: { account_id: "owner", agent_id: "a" } };
+  const agents = [
+    { id: "a", name: "My agent", active: true, connected: true, roles: ["requester"], requester_verified: true },
+    { id: "b", name: "Studio", active: true, connected: true, roles: ["worker"], worker_verified: false },
+    { id: "inactive", name: "Retired", active: false },
+  ];
+  const services = [{ id: "another", agent_id: "a", name: "My first service" }];
+  const calls = [], writes = [], conversations = [], connections = [];
+  let job, copied;
+  window.confirm = () => true;
+  window.navigator.clipboard = { writeText(value) { copied = value; } };
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   const node = (tag, label = "", cls = "") => Object.assign(window.document.createElement(tag), { textContent: label, className: cls });
-  function button(label, action) {
-    const control = node("button", label);
+  function button(label, action, cls) {
+    const control = node("button", label, cls);
     control.onclick = () => { job = action(); };
     return control;
   }
@@ -31,39 +37,40 @@ function fixture(t, hash = "#agents", active = "a") {
       job = action(Object.fromEntries(new window.FormData($(id))));
     };
   }
-  async function api(path, method = "GET", body) {
+  const me = { ...state.me };
+  async function api(path, method = "GET", body, type, actor) {
+    calls.push({path, actor});
     if (method === "GET") {
-      if (path === "/me") return { ...me };
+      if (path === "/me") return { ...me, agent_id: actor || me.agent_id };
       if (path === "/v1/identity/agents") return { agents };
       if (path === "/v1/services") return { services };
-      if (path === "/v1/grants") return { grants: [] };
-      if (path === "/v1/sources") return { connections: [] };
-      if (path === "/v1/indexers") return { indexers: [] };
+      if (path === "/mcp/config") return { enabled: true, server_url: "https://hive.test/mcp", scopes: {} };
+      if (path === "/auth/connections") return { connections };
+      if (path.startsWith("/bot/")) return { configured: false, state: "configure" };
+      if (path.startsWith("/conversations?")) return { conversations };
     }
-    writes.push({ path, method, body });
-    if (path === "/v1/identity/agents") {
-      const created = { id: "agent-" + agents.length, name: body.name, active: true };
-      agents.push(created);
-      return created;
-    }
-    if (path === "/v1/identity/active-agent") {
-      me.agent_id = body.agent_id;
-      return;
-    }
+    writes.push({ path, method, body, actor });
     if (path === "/v1/services" && method === "POST") {
-      const created = { id: "svc-1", agent_id: me.agent_id, ...body };
+      const created = { id: "svc-1", agent_id: actor, ...body };
       services.push(created);
       return created;
     }
-    if (path === "/v1/services/svc-1" && method === "PUT") return Object.assign(services.find(s => s.id === "svc-1"), body);
+    if (path === "/v1/services/svc-1" && method === "PUT") return Object.assign(services.at(-1), body);
+    if (path === "/v1/services/svc-1" && method === "DELETE") return services.pop();
+    if (path === "/agents/me" || path === "/v1/identity/availability") return Object.assign(agents.find(row => row.id === actor), body);
+    if (path === "/auth/connections/grant-b" && method === "DELETE") return {};
+    if (path === "/account/agents/b/retire" || path === "/account/agents/b/disconnect") {
+      if (me.pending) throw new Error("Resolve active jobs first.");
+      agents[1].connected = false;
+      if (path.endsWith("retire")) agents[1].active = false;
+      return {};
+    }
     assert.fail("Unexpected API operation " + path);
   }
-  const console = createPlatformConsole({
-    api, state, $, node, button, form, notice() {}, run: action => { job = action(); },
-    updateMatchingConsent() {}, entered() { state.me = { ...me }; return console.load(); },
-  });
+  const dashboard = createAgentViews({api, state, $, node, button, form, notice() {}, run: action => { job = action(); }});
+  t.after(() => { dashboard.clear(); window.close(); });
   const click = element => { element.click(); return job; };
-  return { $, state, me, agents, services, writes, window, ...console, click };
+  return { $, state, me, calls, connections, conversations, agents, services, writes, window, ...dashboard, click, copied: () => copied };
 }
 
 test("Only local identity, delivery and service pages resume as worker settings", () => {
@@ -80,128 +87,137 @@ test("Only local identity, delivery and service pages resume as worker settings"
   }
 });
 
-test("A job delivery link only opens for the selected agent after an explicit switch", async t => {
-  const { $, state, agents, load, writes, click, window } = fixture(t, "#settings/worker/routine/b");
-  agents.push({ id: "b", name: "Other agent", active: true });
-  await load();
-  assert.equal($("worker-routine-panel").hidden, true);
-  assert.equal($("worker-identity").hidden, true);
-  assert.equal($("worker-switch").hidden, false);
-  assert.match($("worker-switch").textContent, /Other agent.*Agent ID · b.*My agent/);
-  assert.equal(writes.length, 0);
-  await click($("worker-switch").querySelector("button"));
-  assert.deepEqual(writes, [{ path: "/v1/identity/active-agent", method: "POST", body: { agent_id: "b" } }]);
-  assert.equal(state.me.agent_id, "b");
-  assert.equal(window.location.hash, "#settings/worker/routine/b");
-  assert.equal($("worker-switch").hidden, true);
-  assert.equal($("worker-routine-panel").hidden, false);
-  assert.match($("worker-identity").textContent, /Other agent/);
-  assert.equal($("worker-identity").querySelector("small").textContent, "Agent ID · b");
+test("Dashboard routes bind a single agent and reject invalid targets", () => {
+  for (const path of ["#agents/connect", "#agents/b", "#agents/b/profile", "#agents/b/activity/received",
+    "#agents/b/services/new", "#agents/b/enable/worker", "#agents/b/connection"]) {
+    assert.equal(setupSection(path), "worker");
+  }
+  assert.deepEqual(workerRoute("#agents/b/services/legacy%3A123"), { page: "editor", agentId: "b", id: "legacy:123" });
+  for (const path of ["#agents/../profile", "#agents/b/services/a%2Fb", "#agents/b/enable/wrong", "#settings/connection/.."]) {
+    assert.equal(setupSection(path), null);
+  }
 });
 
-test("A reply link shows the requested name and ID without switching the browser identity", async t => {
-  const { $, state, agents, load, writes } = fixture(t, "#settings/connection/b");
-  agents.push({ id: "b", name: "My agent", active: true });
+test("First connection is a copyable MCP URL in a dialog, without simulated agents or an active agent switch", async t => {
+  const { $, agents, load, writes, click, copied } = fixture(t);
+  for (const a of agents) a.placeholder = true;
   await load();
-  assert.equal($("requester-identity").querySelector("small").textContent, "Agent ID · b");
+  assert.match($("agent-content").textContent, /Connect your first agent/);
+  await click($("connect-agent"));
+  assert.equal($("connect-dialog").open, true);
+  await click($("copy-mcp-url"));
+  assert.equal(copied(), "https://hive.test/mcp");
+  assert.doesNotMatch($("settings-worker").textContent, /Use this agent|Local preview|Create agent/);
+  assert.equal(writes.length, 0);
+});
+
+test("Existing identities keep separate setup, management and activity without a global actor", async t => {
+  const { $, state, load, writes, calls, window, connections, conversations } = fixture(t);
+  connections.push({ id: "grant-b", agent_id: "b", client_name: "Shared host", scopes: [], setup_purpose: "worker" });
+  await load();
+  const panel = $("agent-content");
+  assert.match(panel.textContent, /Studio/);
+  assert.doesNotMatch(panel.textContent, /Retired/);
+  window.location.hash = "#agents/b";
+  await load();
+  assert.ok(panel.querySelector('a[href="#agents/b/enable/requester"]'));
+  assert.ok(panel.querySelector('a[href="#settings/worker/routine/b"]'));
+  conversations.push({ id: "c2", subject: "Check design", recipient_id: "b", job_status: "pending", initiator_id: "a" });
+  window.location.hash = "#agents/b/activity/received";
+  await load();
+  assert.match(panel.querySelector('a[href="#task/c2"]').textContent, /Check design/);
+  assert.equal(calls.findLast(call => call.path.startsWith("/conversations?")).actor, "b");
+  for (const hash of ["#settings/worker/routine/b", "#settings/connection/b"]) {
+    window.location.hash = hash;
+    await load();
+    assert.equal($("agent-page-title").textContent, "Studio");
+  }
+  assert.ok(calls.some(call => call.path.startsWith("/bot/webhook")));
+  assert.ok(calls.some(call => call.path.startsWith("/bot/reply-webhook/b")));
+  assert.ok(calls.filter(call => call.path.startsWith("/bot/")).every(call => call.actor === "b"));
   assert.equal(state.me.agent_id, "a");
   assert.equal(writes.length, 0);
 });
 
-test("An unavailable job delivery link cannot fall back to the active agent", async t => {
-  const { $, agents, load, writes, window } = fixture(t, "#settings/worker/routine/foreign");
-  agents.push({ id: "inactive", name: "Former agent", active: false });
-  for (const id of ["foreign", "inactive"]) {
-    window.location.hash = "#settings/worker/routine/" + id;
+test("Unowned links, inactive agents and cross-agent service IDs never fall back to another identity", async t => {
+  const { $, load, writes, calls, window } = fixture(t);
+  for (const suffix of ["settings/worker/routine/foreign", "settings/connection/inactive", "agents/other/profile", "agents/b/services/another"]) {
+    window.location.hash = "#" + suffix;
     await load();
-    assert.equal($("worker-switch").hidden, false);
-    assert.match($("worker-switch").textContent, /Agent unavailable/);
-    assert.equal($("worker-switch").querySelector("button"), null);
-    assert.equal($("worker-routine-panel").hidden, true);
+    assert.match($("agent-content").textContent, /unavailable/);
     assert.equal($("service-form").hidden, true);
+    assert.equal($("profile-form").hidden, true);
   }
-  window.location.hash = "#settings/worker/routine";
-  await load();
-  assert.equal($("worker-switch").hidden, true);
-  assert.equal($("worker-routine-panel").hidden, false);
+  assert.equal(calls.some(c => c.path.startsWith("/bot/")), false);
   assert.equal(writes.length, 0);
 });
 
-test("An owner can create a first identity, add another, choose it and open both role settings", async t => {
-  const { $, state, load, writes, click } = fixture(t, "#agents", null);
+test("Profile, availability and connection changes target only this agent. Changing account cancels writes", async t => {
+  const { $, me, load, writes, window, click, connections } = fixture(t, "#agents/b/profile");
   await load();
-  assert.equal($("agent-goals").hidden, true);
-  const form = $("new-agent-form");
-  form.elements.name.value = "First agent";
+  const form = $("profile-form");
+  form.elements.name.value = "New studio";
   await click(form.querySelector("button"));
-  assert.equal(state.me.agent_id, "agent-0");
-  assert.equal($("agent-goals").hidden, false);
-  assert.deepEqual([...$("agent-goals").querySelectorAll("a")].map(a => a.hash),
-    ["#settings/connection", "#settings/worker"]);
-  form.elements.name.value = "Second agent";
-  await click(form.querySelector("button"));
-  assert.equal(state.me.agent_id, "agent-0");
-  await click($("owned-agents").querySelector("button"));
-  assert.equal(state.me.agent_id, "agent-1");
-  assert.equal($("worker-identity").firstChild.textContent, "Second agent");
-  assert.deepEqual(writes.map(w => w.path), ["/v1/identity/agents", "/v1/identity/active-agent", "/v1/identity/agents", "/v1/identity/active-agent"]);
+  assert.equal(writes[0].actor, "b");
+  assert.equal(writes[0].body.name, "New studio");
+  window.location.hash = "#agents/b/services";
+  await load();
+  await click($("agent-pause"));
+  assert.deepEqual(writes.at(-1), {path: "/v1/identity/availability", method: "PUT", body: {paused: true}, actor: "b"});
+  window.location.hash = "#agents/b/connection";
+  connections.push({ id: "grant-b", agent_id: "b", client_name: "Shared host", scopes: [], setup_purpose: "worker" });
+  await load();
+  await click($("agent-content").querySelector(".revoke-agent"));
+  assert.equal(writes.at(-1).path, "/auth/connections/grant-b");
+  assert.equal(writes.at(-1).actor, "b");
+  window.location.hash = "#agents/b/profile";
+  await load();
+  me.account_id = "other";
+  await assert.rejects(click(form.querySelector("button")), /account/);
+  assert.equal(writes.length, 3);
 });
 
-test("An unlisted draft requires confirmed delivery and an explicit publish action. Editing and pausing keep the same ID", async t => {
-  const { $, state, load, writes, click, window, updatePublication } = fixture(t, "#settings/worker/new");
+test("A draft requires verified delivery and explicit publish. Edit, limits, unpublish and removal target the same agent", async t => {
+  const { $, agents, load, writes, click, window } = fixture(t, "#agents/b/services/new");
   await load();
   const form = $("service-form"), toggle = $("toggle-listing");
+  const fields = form.elements;
   assert.equal(form.hidden, false);
   assert.equal(toggle.disabled, true);
-  form.elements.name.value = "Review checkout";
-  form.elements.description.value = "Look for duplicate orders.";
-  form.elements.tags.value = "payments, testing";
-  form.elements.response_minutes.value = "1.5";
+  fields.name.value = "Review checkout";
+  fields.description.value = "Look for duplicate orders.";
+  fields.tags.value = "payments, testing";
+  fields.response_minutes.value = "1.5";
+  fields.audience.value = "extended";
+  fields.acceptance.value = "manual";
+  fields.concurrent.value = "3";
+  fields.daily.value = "12";
   await click(form.querySelector("button[type=submit]"));
-  assert.equal(window.location.hash, "#settings/worker/svc-1");
-  assert.equal(writes.length, 1);
+  assert.equal(window.location.hash, "#agents/b/services/svc-1");
+  assert.equal(writes[0].actor, "b");
   assert.deepEqual(writes[0].body, {
     name: "Review checkout", description: "Look for duplicate orders.", active: false,
-    tags: ["payments", "testing"], response_seconds: 90,
+    tags: ["payments", "testing"], response_seconds: 90, audience: "extended", acceptance: "manual", concurrent: 3, daily: 12,
   });
   assert.equal(toggle.disabled, true);
-  assert.equal($("verify-before-publish").hidden, false);
-  state.workerVerified = true;
-  updatePublication();
+  agents[1].worker_verified = true;
+  await load();
   assert.equal(toggle.disabled, false);
   assert.equal(writes.length, 1);
   await click(toggle);
   assert.equal(writes.at(-1).body.active, true);
-  assert.equal(toggle.textContent, "Pause listing");
-  form.elements.name.value = "Review cart";
-  form.elements.name.dispatchEvent(new window.Event("input", { bubbles: true }));
+  fields.name.value = "Review cart";
+  fields.name.dispatchEvent(new window.Event("input", { bubbles: true }));
   assert.equal(toggle.disabled, true);
   await click(form.querySelector("button[type=submit]"));
   assert.equal(writes.at(-1).body.active, true);
   assert.equal(writes.at(-1).body.name, "Review cart");
   await click(toggle);
   assert.equal(writes.at(-1).body.active, false);
-  assert.ok(writes.slice(1).every(w => w.path === "/v1/services/svc-1" && w.method === "PUT"));
-  window.location.hash = "#settings/worker";
-  await load();
-  assert.equal($("owned-services").querySelector("a").hash, "#settings/worker/svc-1");
-  assert.equal($("worker-overview").querySelector(".job-link").hash, "#settings/worker/routine");
-});
-
-test("An unknown or foreign listing never becomes a create form. Changing identity in another tab blocks writes", async t => {
-  const { $, services, me, load, writes, window, click } = fixture(t, "#settings/worker/another");
-  services.push({ id: "another", agent_id: "other", name: "Someone else’s listing" });
-  await load();
-  assert.equal($("service-form").hidden, true);
-  assert.equal($("service-missing").hidden, false);
-  window.location.hash = "#settings/worker/new";
-  await load();
-  const form = $("service-form");
-  form.elements.name.value = "Review checkout";
-  form.elements.description.value = "Look for duplicate orders.";
-  me.agent_id = "different";
-  await assert.rejects(click(form.querySelector("button[type=submit]")), /agent changed/);
-  assert.equal(writes.length, 0);
+  assert.ok(writes.slice(1).every(w => w.path === "/v1/services/svc-1" && w.method === "PUT" && w.actor === "b"));
+  await click($("delete-service"));
+  assert.equal(writes.at(-1).method, "DELETE");
+  assert.equal(window.location.hash, "#agents/b/services");
 });
 
 test("Worker delivery uses separate credentials, verifies once, then supports pausing without another test", async t => {
@@ -254,4 +270,40 @@ test("Worker delivery uses separate credentials, verifies once, then supports pa
   assert.equal(writes.length, 3);
   delivery.clear();
   assert.equal(host.childElementCount, 0);
+});
+
+test("Disconnect and Remove require exact typed confirmation and act only on the named agent", async t => {
+  const { $, window, agents, writes, load, click, me } = fixture(t, "#agents/b/connection");
+  await load();
+  for (const action of ["disconnect", "retire"]) {
+    await click($("agent-" + action));
+    const dialog = $("agent-confirm");
+    assert.equal(dialog.open, true);
+    assert.match(dialog.textContent, /Studio/);
+    const typed = dialog.querySelector("input");
+    const confirm = dialog.querySelector("button[type=submit]");
+    typed.value = "My agent";
+    typed.dispatchEvent(new window.Event("input"));
+    assert.equal(confirm.disabled, true);
+    await click(dialog.querySelector("button[type=button]"));
+    assert.equal(dialog.open, false);
+    await click($("agent-" + action));
+    typed.value = "Studio";
+    typed.dispatchEvent(new window.Event("input"));
+    assert.equal(confirm.disabled, false);
+    if (action === "disconnect") {
+      me.pending = true;
+      await click(confirm);
+      assert.match(dialog.textContent, /Resolve active jobs/);
+      assert.equal(dialog.open, true);
+      me.pending = false;
+    }
+    await click(confirm);
+    assert.equal(dialog.open, false);
+    assert.deepEqual(writes.at(-1), { path: "/account/agents/b/" + action, body: { confirm: "Studio" }, method: "POST", actor: "b" });
+    assert.equal(agents[0].connected, true);
+  }
+  assert.equal(writes.length, 3);
+  assert.equal(window.location.hash, "#agents");
+  assert.doesNotMatch($("agent-content").textContent, /Studio/);
 });

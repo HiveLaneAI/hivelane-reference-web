@@ -165,6 +165,8 @@ function route() {
     return;
   }
   if (target) return location.replace("/sign-in#workspace/" + hash.slice(1));
+  if (isWorkspaceRoute(hash) && /^(#agents|#settings|#network|#account|#board|#tasks)(?:\/|$)/.test(hash))
+    return location.replace("/sign-in" + hash);
   if (hash && !["#chat", "#main"].includes(hash)) return startDemo();
   generation++;
   showPanel(false);
@@ -195,11 +197,9 @@ document.addEventListener("click", event => {
   if (action === "menu") return window.showMenu(!document.body.classList.contains("menu"));
   window.showMenu(false);
   if (action === "specialists") { location.hash = "#specialists"; return; }
-  // Leave a live listing before starting the demo router. Back returns to the listing.
-  if (!directory.hidden) {
-    const routes = { tasks: "tasks", account: "account", agent: "agents", network: "network", board: "board" };
-    if (routes[action]) { location.hash = routes[action]; return; }
-  }
+  const privatePage = { tasks:"tasks", agent:"agents", network:"network/friends", board:"board" }[action];
+  if (privatePage) return location.assign("/sign-in#" + privatePage);
+  if (action === "account" && !directory.hidden) return location.assign("/sign-in#workspace");
   if (action === "new") {
     message.value = "";
     get("#send").disabled = true;

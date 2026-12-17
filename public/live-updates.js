@@ -41,7 +41,7 @@ export async function* readEvents(body) {
   }
 }
 
-export function startLiveUpdates({ onEvent, onStatus, onExpired }) {
+export function startLiveUpdates({ onEvent, onStatus, onExpired, actor }) {
   const controller = new AbortController();
   let cursor = null;
   const pause = (ms) => new Promise(resolve => {
@@ -58,7 +58,7 @@ export function startLiveUpdates({ onEvent, onStatus, onExpired }) {
         const suffix = cursor === null ? "" : "?after=" + encodeURIComponent(cursor);
         const response = await fetch("/api/conversations/events" + suffix, {
           credentials: "same-origin",
-          headers: { "X-Hivelane-Client": "browser", Accept: "text/event-stream" },
+          headers: { "X-Hivelane-Client": "browser", Accept: "text/event-stream", ...(actor && {"X-Hivelane-Actor": actor}) },
           signal: controller.signal,
         });
         if (response.status === 401 || response.status === 403) { onExpired(); return; }

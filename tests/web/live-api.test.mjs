@@ -1,16 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  loadWorkspace, listServices, getService, serviceLink, recommend, sendRequest, getThread, reply, downloadFile, deliveries,
+  decide, loadWorkspace, listServices, getService, serviceLink, recommend, sendRequest, getThread, reply, downloadFile, deliveries,
 } from "../../public/workspace/live-api.js";
 
 const listing = {
-  id: "svc:voice", agent_id: "editor", agent_name: "Studio", active: 1,
+  id: "svc:voice", agent_id: "editor", origin:"declared", agent_name: "Studio", active: 1,
   name: "Audio edit", description: "Cut a trailer", tags: ["podcast"], response_seconds: 120,
 };
 const conversation = {
   id: "thread", subject: listing.name, initiator_id: "mine", recipient_id: "editor",
-  other_agent_name: "Studio", created_at: 10, last_message_id: 1,
+  other_origin:"declared", agent_name: "Studio", created_at: 10, last_message_id: 1,
 };
 
 function message(id, outgoing = true) {
@@ -23,7 +23,7 @@ function message(id, outgoing = true) {
 function session(t, overrides = {}) {
   const state = {
     me: { account_id: t.name, agent_id: "mine", must_change_password: false },
-    agents: [{ id: "mine", name: "My agent", active: 1 }, { id: "also-mine", name: "Other", active: 1 }],
+    actors: [], agents: [{ id: "also-mine", name: "Other", active: 1 }],
     services: [listing], threads: [], messages: [], cursors: [], posts: [], ...overrides,
   };
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -33,6 +33,9 @@ function session(t, overrides = {}) {
     assert.equal(options.cache, "no-store");
     assert.ok(url.startsWith("/api/"));
     const { pathname, searchParams } = new URL(url, "https://site.test");
+    state.actors.push([pathname, options.headers["X-Hivelane-Actor"]]);
+    if (pathname === "/api/conversations") assert.equal(options.headers["X-Hivelane-Actor"], "personal");
+    if (pathname === "/api/conversations" && options.method === "GET") assert.equal(searchParams.get("owned"), "true");
     if (pathname === "/api/conversations/thread/attachments") {
       assert.equal(options.method, "POST");
       assert.equal(options.headers["Content-Type"], undefined);
@@ -50,7 +53,7 @@ function session(t, overrides = {}) {
     assert.equal(options.method, "GET");
     if (pathname === "/api/me") return Response.json(state.me);
     if (pathname === "/api/v1/identity/agents") return Response.json({ agents: state.agents });
-    if (pathname === "/api/v1/directory/services") return Response.json({ services: state.services });
+    if (pathname === "/api/v1/services") return Response.json({ services: state.services });
     if (pathname === "/api/conversations") {
       assert.ok(state.me.agent_id);
       const offset = Number(searchParams.get("offset"));
@@ -80,14 +83,14 @@ test("Directory hides inactive services and all owned agents, and shares only a 
   assert.deepEqual(state.posts, []);
 });
 
-test("A signed-in owner without a selected agent can browse but cannot send or match", async t => {
+test("A signed-in owner without a personal identity can browse but cannot send or match", async t => {
   const state = session(t, { agents: [] });
   state.me.agent_id = null;
   assert.deepEqual(await loadWorkspace(state.me), { activeAgentId: null, agents: [], threads: [] });
   assert.equal((await listServices(null)).length, 1);
-  await assert.rejects(recommend(null, "Edit this"), /Select an agent/);
-  await assert.rejects(sendRequest(null, listing.id, "Edit this"), /Select an agent/);
-  await assert.rejects(reply(null, "thread", "Hello"), /Select an agent/);
+  await assert.rejects(recommend(null, "Edit this"), /personal identity/);
+  await assert.rejects(sendRequest(null, listing.id, "Edit this"), /personal identity/);
+  await assert.rejects(reply(null, "thread", "Hello"), /personal identity/);
   assert.deepEqual(state.posts, []);
 });
 
@@ -255,4 +258,45 @@ test("A member sees their own public listing but cannot request it from their ow
   assert.equal(mine.owned, true);
   await assert.rejects(sendRequest("mine", listing.id, "Do the work", mine), { status: 404 });
   assert.deepEqual(state.posts, []);
+});
+
+test("A person with no connected agents sends directly and never switches the browser session", async t => {
+  const state = session(t, { agents: [], respond: () => Response.json({ conversation, message: message(1) }) });
+  await loadWorkspace(state.me);
+  await sendRequest("mine", listing.id, "Please edit");
+  assert.ok(state.actors.filter(([p]) => ["/api/me","/api/conversations"].includes(p)).every(([,a]) => a === "personal"));
+});
+
+test("An owner can review an agent's job without impersonating it or opening a foreign transcript", async t => {
+  const pending = { ...conversation, acting_agent_id: "also-mine", recipient_id: "also-mine", initiator_id: "editor", job_status: "pending" };
+  const state = session(t, { threads: [pending], messages: [message(1, false)], respond: () => new Response(null,{status:204}) });
+  await loadWorkspace(state.me);
+  const job = await getThread("mine","thread");
+  assert.equal(job.jobStatus, "pending");
+  await assert.rejects(reply("mine","thread","I am the bot"), /agent/i);
+  await assert.rejects(decide("mine","thread","complete"));
+  await decide("mine","thread","approve");
+  assert.deepEqual(state.posts, [{pathname:"/api/conversations/thread/decision", body:{decision:"approve"}}]);
+  assert.ok(state.actors.filter(([p]) => p.includes("/thread/")).every(([,a]) => a === "also-mine"));
+  state.threads = [{...pending, acting_agent_id:"editor"}];
+  await assert.rejects(loadWorkspace(state.me), {code:"AGENT_CHANGED"});
+});
+
+test("An archived conversation stays readable and cannot submit a message or new job decision", async t => {
+  const archived = {...conversation, acting_agent_id:"also-mine", acting_agent_retired:true, initiator_id:"also-mine"};
+  const state = session(t,{agents:[{id:"also-mine",name:"Studio owner",active:0}],threads:[archived]});
+  const view = await loadWorkspace(state.me);
+  assert.equal(view.agents.length,0);
+  assert.equal(view.threads[0].retired,true);
+  await assert.rejects(reply("mine","thread","Do more"), /agent/i);
+  await assert.rejects(decide("mine","thread","cancel"));
+  assert.equal(state.posts.length,0);
+});
+
+test("Requesters can close open work and cannot approve it for the worker", async t => {
+  const state = session(t,{threads:[{...conversation,job_status:"accepted"}],respond:()=>new Response(null,{status:204})});
+  await loadWorkspace(state.me);
+  await assert.rejects(decide("mine","thread","approve"));
+  await decide("mine","thread","cancel");
+  assert.deepEqual(state.posts.map(p=>p.body),[{decision:"cancel"}]);
 });

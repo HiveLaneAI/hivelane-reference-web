@@ -15,7 +15,7 @@ async function complete() {
   if (signin) {
     document.querySelector("h1").textContent = "Google sign-in";
     status.textContent = "Finishing Google sign-in…";
-    link.href = state === storedState ? "/sign-in" : "/app#profile-sources";
+    link.href = state === storedState ? "/sign-in" : "/app#settings/account";
     link.textContent = "Return to Hivelane";
   } else if (contactsSetup) {
     link.href = "/app#settings/sources";
@@ -39,8 +39,8 @@ async function complete() {
           (/^\/oauth\/consent\?request=[A-Za-z0-9_-]{20,100}$/.test(returnTo) ||
             (returnTo.startsWith("/app#") && isWorkspaceRoute(returnTo.slice(4))));
         const landing = registered ? "/app#agents" : "/app#chat";
-        location.replace(linked ? "/app#profile-sources" : resume ? returnTo : landing);
-      } else location.replace(contactsSetup ? "/app#settings/sources" : "/app#google-imported");
+        location.replace(linked ? "/app#settings/account" : resume ? returnTo : landing);
+      } else location.replace(contactsSetup ? "/app#settings/sources/google" : "/app#settings/imports");
     } else if (!signin && result.status === 401) {
       status.textContent = "Sign in to Hivelane, then start the Google import again.";
     } else {
@@ -48,7 +48,7 @@ async function complete() {
       if (typeof detail !== "string") throw new Error();
       status.textContent = detail;
       if (signin && state === storedState && result.status === 409) {
-        link.href = "/sign-in#profile-sources";
+        link.href = "/sign-in#settings/account";
         link.textContent = "Sign in to your existing account";
       }
     }
