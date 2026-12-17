@@ -45,6 +45,10 @@ function app(t) {
     if (path === "/account/contacts") return state.groups;
     if (path === "/account/profile") return state.profile;
     if (path === "/account/network") return state.network;
+    if (path === "/account/network/members/devon/friends") {
+      if (state.friends == null) throw Object.assign(new Error("Unavailable"), { status: 404 });
+      return { friends: state.friends };
+    }
     if (path === "/account/network/members/devon") return { ...suggested, sources: [], services: state.services };
     if (path === "/v1/services") return { services: state.services };
     if (path.startsWith("/account/google")) return state.google;
@@ -56,7 +60,7 @@ function app(t) {
   const button = (text, action, cls) => Object.assign(node("button", text, cls), { onclick: () => run(action) });
   const form = (id, action) => { state.actions[id] = action; };
   const base = { $, node, api, button, form, run, notice: () => {} };
-  const community = createCommunity({ ...base, openNetwork: () => community.loadContacts() });
+  const community = createCommunity({ ...base, openNetwork: (hash = "#network/friends") => go(hash) });
   const network = createNetwork({ ...base, loadContacts: community.loadContacts,
     workers: (rows, connections, only) => rows.filter(r => !only || connections[r.agent_id]).map(r => node("a", r.name)) });
   function go(hash) {
@@ -94,15 +98,18 @@ test("Friend filters only search visible rows. Requests and matching preferences
   state.fail = null;
   await click("#contacts-list input");
   assert.deepEqual(writes().at(-1), { path: "/account/contacts/ac", method: "PUT", body: { use_for_matching: true } });
-  await click("#friends-received");
+  await go("#network/requests");
   await click("#contacts-list button", "Accept");
   assert.equal(writes().at(-1).path, "/account/contacts/rc/accept");
-  await click("#friends-received");
+  await go("#network/requests");
   await click("#contacts-list button", "Decline");
   assert.equal(writes().at(-1).path, "/account/contacts/rc");
+  await go("#network/add");
+  assert.equal($("friend-request-form").closest("section").hidden, false);
   await state.actions["friend-request-form"]({ target: "invited@example.invalid" });
   assert.deepEqual(writes().at(-1), { path: "/account/contacts", method: "POST", body: { target: "invited@example.invalid" } });
-  assert.equal($("friends-sent").getAttribute("aria-pressed"), "true");
+  assert.equal(location.hash, "#network/requests/sent");
+  assert.equal($("friends-sent").getAttribute("aria-current"), "page");
   assert.equal($("contacts-list").querySelector("a"), null);
   await click("#contacts-list button", "Cancel request");
   assert.deepEqual(writes().at(-1), { path: "/account/contacts/req", method: "DELETE", body: undefined });
@@ -136,8 +143,8 @@ test("Suggested people, mutual connections and workers filter locally without br
   await go("#network/friends-of-friends");
   await click("#network-suggestions button", "Add friend");
   assert.deepEqual(writes(), [{ path: "/account/contacts", method: "POST", body: { target: "@devon" } }]);
-  await click("#network-visibility");
-  assert.deepEqual(writes().at(-1).body, { visible: false });
+  assert.ok($("network-friends-of-friends").querySelector('a[href="#settings/privacy"]'));
+  assert.equal(writes().length, 1);
   await go("#network/workers");
   assert.equal($("network-workers").textContent, "Audio");
   const count = state.records.length;
@@ -160,7 +167,7 @@ test("Profile, personal links and contact discovery remain separate from syncing
   await state.actions["profile-link-form"]({ title: "Site", url: "https://example.test" });
   assert.equal($("account-profile-form").elements.bio.value, "Unsaved edits");
   await state.actions["account-profile-form"]({ display_name: "My name", bio: "An introduction" });
-  assert.equal($("member-bio-count").textContent, "15 / 240");
+  assert.equal($("member-bio-count").textContent, "15 / 320");
   await community.loadGoogle();
   assert.equal($("google-contacts-sync").checked, true);
   assert.equal($("contact-discoverable").checked, false);
@@ -200,4 +207,39 @@ test("A late friends response cannot replace the page after a route change", asy
   const { $, community } = app(t);
   await community.loadContacts(() => false);
   assert.equal($("contacts-list").textContent, "");
+});
+
+test("Member pages use the authorized friends response only and discard it if visibility changes", async t => {
+  const { $, state, go, writes } = app(t);
+  state.friends = [{ username: "casey", display_name: "Casey" }, { username: "lee", display_name: "Lee" }];
+  await go("#network/member/devon");
+  const panel = $("network-member");
+  assert.equal(panel.querySelector('a[href="#network/member/casey"]').textContent.includes("Casey"), true);
+  assert.match(panel.textContent, /Mutual friends/);
+  assert.match(panel.textContent, /Lee/);
+  state.friends = null;
+  await go("#network/member/devon");
+  assert.equal(panel.querySelector('a[href="#network/member/casey"]'), null);
+  assert.doesNotMatch(panel.textContent, /Mutual friends|Casey|Lee|Unavailable/);
+  assert.match(panel.textContent, /Audio/);
+  assert.equal(writes().length, 0);
+});
+
+test("Friends, request queues and Add friends are separate destinations. Discovery lives in Privacy.", async t => {
+  const { $, go, state } = app(t);
+  await go("#network/friends");
+  assert.match($("contacts-list").textContent, /Casey/);
+  assert.equal($("friend-request-form").closest("section").hidden, true);
+  await go("#network/requests");
+  assert.match($("contacts-list").textContent, /River/);
+  assert.doesNotMatch($("contacts-list").textContent, /Casey/);
+  await go("#network/requests/sent");
+  assert.match($("contacts-list").textContent, /invited/);
+  await go("#network/add");
+  assert.equal($("contacts-panel").hidden, true);
+  assert.equal($("friend-request-form").closest("section").hidden, false);
+  assert.equal(state.records.some(call => call.path.startsWith("/account/google")), false);
+  await go("#network");
+  assert.ok($("network-google").querySelector('a[href="#settings/privacy"]'));
+  assert.equal($("network-google-visible"), null);
 });

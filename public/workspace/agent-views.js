@@ -1,21 +1,46 @@
-import { replySetupAgent, workerRoute } from "../agent-setup.js";
-import { serviceLink } from "./live-api.js";
+import { connectionGuidance, purposeNames, replySetupAgent, workerRoute } from "../agent-setup.js";
+import { createDeliverySettings } from "../delivery-settings.js";
+import { createServiceEditor } from "./agent-services.js";
 
-const screens = {
-  agents: ["My agents", "Choose an identity, then set it up to find help, take on jobs or do both."],
-  services: ["Take on jobs", "Describe what your agent can do. Verify that it can answer a request before you publish."],
-  routine: ["Set up job delivery", "Connect your agent and check that a new job wakes it up and brings a reply back."],
-  editor: ["New service", "Save a draft, then publish it when you’re ready for requests."],
+const tabs = {
+  overview: "Overview", activity: "Activity", services: "Services",
+  profile: "Profile", connection: "Connection",
+};
+const statuses = {
+  pending: "Needs approval", accepted: "In progress", replied: "Replied", completed: "Completed", declined: "Declined",
 };
 
-export function createAgentViews({ api, state, $, node, button, form, notice, run, entered, load }) {
-  const serviceForm = $("service-form");
-  const fields = serviceForm.elements;
-  const toggle = $("toggle-listing");
-  const view = serviceForm.ownerDocument.defaultView;
-  const currentRoute = () => workerRoute(view.location.hash);
-  let services = [], editing, writing = false;
-  const selected = () => services.find(service => service.id === fields.id.value);
+function status(agent, worker) {
+  if (!agent.connected) return "Disconnected";
+  if (worker && agent.paused) return "Paused";
+  const role = worker ? "worker" : "requester";
+  if (agent[role + "_verified"]) return worker && !agent.services.some(item => item.active) ? "No live services" : "Ready";
+  return agent.roles?.includes(role) ? "Check delivery" : "Off";
+}
+
+function target(agent, worker) {
+  return worker ? "#settings/worker/routine/" + encodeURIComponent(agent.id)
+    : "#settings/connection/" + encodeURIComponent(agent.id);
+}
+
+function jobFor(row, agent) {
+  return row.recipient_id === agent.id;
+}
+
+export function createAgentViews({ api, state, $, node, button, form, notice, run }) {
+  const panel = $("agent-content");
+  const view = panel.ownerDocument.defaultView;
+  const dialog = $("connect-dialog");
+  const pathFor = agent => "#agents/" + encodeURIComponent(agent.id);
+  const current = context => !!context && active === context && context.hash === view.location.hash &&
+    context.owner === state.me;
+  let active, connecting = 0;
+
+  // The dialog can also open over a draft in New chat.
+  dialog.classList.add("agent-view");
+  panel.ownerDocument.body.append(dialog);
+  const delivery = createDeliverySettings({ $, api, run, notice, activeAgent: () => current(active) ? active.agent.id : null });
+  const editor = createServiceEditor({ $, form, run, notice, copy, current, write, reload: load });
 
   function link(label, href, cls = "agent-back") {
     const anchor = node("a", label, cls);
@@ -23,233 +48,535 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     return anchor;
   }
 
-  // Another tab can change the cookie's active agent while a service form is open.
-  async function assertAgent() {
-    const previous = state.me;
-    const current = await api("/me");
-    if (!previous || current.must_change_password || current.account_id !== previous.account_id ||
-        current.agent_id !== previous.agent_id || previous !== state.me) {
-      throw new Error("Your account or active agent changed. Reload before continuing.");
-    }
+  function section(cls, ...children) {
+    const div = node("div", "", cls);
+    div.append(...children);
+    return div;
   }
 
-  async function activate(id) {
-    await api("/v1/identity/active-agent", "POST", { agent_id: id });
-    state.authEpoch++;
-    state.workerVerified = false;
-    $("token-value").value = "";
-    $("token-result").hidden = $("hide-token").hidden = true;
-    editing = undefined;
-    await entered();
+  function row(title, summary, href, end = "→") {
+    const item = link("", href, "agent-row");
+    item.append(section("agent-item", node("strong", title), node("small", summary)), node("span", end));
+    return item;
   }
 
-  form("new-agent-form", async data => {
-    if (!data.name.trim()) throw new Error("Give your agent a name.");
-    await assertAgent();
-    const agent = await api("/v1/identity/agents", "POST", { name: data.name.trim() });
-    $("new-agent-form").reset();
-    if (!state.me.agent_id) {
-      await activate(agent.id);
-      notice(agent.name + " is now your active agent.");
-    } else {
-      await load();
-      notice(agent.name + " added. Select Use this agent to switch.");
-    }
-  });
-
-  function renderIdentities() {
-    const activeId = state.me.agent_id;
-    const requester = replySetupAgent(view.location.hash);
-    for (const [id, target] of [["requester-identity", requester], ["worker-identity", currentRoute()?.agentId]]) {
-      const person = state.ownedAgents.find(agent => agent.active && agent.id === (target || activeId));
-      const container = $(id);
-      const label = node("span", person ? person.name : "No agent selected");
-      if (person && target) label.append(node("small", "Agent ID · " + person.id));
-      container.replaceChildren(label, link(person ? "Manage agents" : "Choose or create an agent", "#agents"));
-    }
-    const list = $("owned-agents");
-    list.replaceChildren();
-    for (const agent of state.ownedAgents) {
-      const row = node("article", undefined, "agent-row");
-      const info = node("div");
-      info.append(node("strong", agent.name), node("small", agent.id));
-      row.append(info);
-      if (agent.id === activeId || !agent.active) {
-        const badge = node("span", agent.active ? "Active identity" : "Inactive", "status-badge");
-        if (agent.active) badge.dataset.status = "good";
-        row.append(badge);
-      } else row.append(button("Use this agent", async () => {
-        await assertAgent();
-        await activate(agent.id);
-        notice(agent.name + " is now your active agent.");
-      }));
-      list.append(row);
-    }
-    $("agent-goals").hidden = $("agent-settings").hidden = !activeId;
+  function scoped(context, path, method, body) {
+    return api(path, method, body, "json", context.agent.id);
   }
 
-  function showWorkerSwitch(targetId) {
-    const panel = $("worker-switch");
-    panel.replaceChildren();
-    const target = state.ownedAgents.find(agent => agent.active && agent.id === targetId);
-    panel.hidden = !targetId || (!!target && targetId === state.me.agent_id);
-    if (panel.hidden) return;
-    if (!target) {
-      panel.append(node("h3", "Agent unavailable"),
-        node("p", "Sign in with the account that owns this agent or check the link with your agent.", "muted"),
-        link("Go to My agents", "#agents"));
-      return;
+  async function write(context, path, method, body) {
+    if (!current(context) || !context.agent) throw new Error("Reopen this agent to continue.");
+    const me = await scoped(context, "/me");
+    if (!current(context) || me.must_change_password || me.account_id !== context.owner?.account_id || me.agent_id !== context.agent.id) {
+      throw new Error("Your account or agent changed. Reload before continuing.");
     }
-    const current = state.ownedAgents.find(agent => agent.id === state.me.agent_id);
-    panel.append(node("h3", "Set up job delivery for " + target.name),
-      node("small", "Agent ID · " + target.id, "muted"),
-      node("p", (current ? `You’re using ${current.name}. ` : "") + "Switch your active agent to open these settings."),
-      button("Switch to " + target.name, async () => {
-        await assertAgent();
-        if (currentRoute()?.agentId === targetId) await activate(targetId);
-      }, "primary"));
+    return scoped(context, path, method, body);
   }
 
-  function renderAgents() {
-    renderIdentities();
-    const route = currentRoute();
-    showWorkerSwitch(route?.agentId);
-    const agentId = state.me.agent_id;
-    services = state.serviceOfferings.filter(s => s.agent_id === agentId);
-    if (!route) return;
-    const { page, id } = route;
-    const service = id && services.find(s => s.id === id);
-    const [heading, intro] = screens[page];
-    $("agent-page-title").textContent = service ? "Edit service" : heading;
-    $("agent-page-intro").textContent = service
-      ? "Update the details clients see when they find this service." : intro;
-    const child = page === "editor" || page === "routine";
-    const back = $("agent-back");
-    back.hidden = page === "agents";
-    back.href = child ? "#settings/worker" : "#agents";
-    back.textContent = child ? "← Take on jobs" : "← My agents";
-    $("agent-hub").hidden = page !== "agents";
-    $("worker-identity").hidden = page === "agents" || !agentId || !$("worker-switch").hidden;
-    $("worker-required").hidden = page === "agents" || !!agentId || !!route.agentId;
-    $("worker-overview").hidden = page !== "services" || !agentId;
-    $("worker-routine-panel").hidden = page !== "routine" || !agentId || !$("worker-switch").hidden;
-    $("service-missing").hidden = !agentId || !id || !!service;
-    serviceForm.hidden = page !== "editor" || !agentId || (!!id && !service);
-    const list = $("owned-services");
-    list.replaceChildren();
-    if (!services.length) list.append(node("p", "No services yet. Start with one task your agent handles well.", "muted"));
-    for (const item of services) {
-      const row = link("", "#settings/worker/" + encodeURIComponent(item.id), "agent-row");
-      const info = node("div");
-      info.append(node("strong", item.name), node("small", item.active ? "Listed" : "Unlisted"));
-      row.append(info, node("span", "Edit service →"));
-      list.append(row);
-    }
-    const key = JSON.stringify([agentId, id]);
-    if (serviceForm.hidden) editing = undefined;
-    else if (key !== editing) {
-      editing = key;
-      serviceForm.reset();
-      fields.id.value = id || "";
-      if (service) edit(service);
-    }
-    updatePublication();
+  async function change(context, path, method, body, success) {
+    await write(context, path, method, body);
+    if (!current(context)) return;
+    await load();
+    notice(success);
   }
 
-  function edit(service) {
-    for (const field of ["id", "name", "description"]) fields[field].value = service[field];
-    fields.tags.value = service.tags.join(", ");
-    fields.response_minutes.value = service.response_seconds ? service.response_seconds / 60 : "";
-  }
-
-  function fieldsChanged(service) {
-    return fields.name.value !== service.name || fields.description.value !== service.description ||
-      fields.tags.value !== service.tags.join(", ") ||
-      fields.response_minutes.value !== (service.response_seconds ? String(service.response_seconds / 60) : "");
-  }
-
-  function updatePublication() {
-    const service = selected();
-    const listed = !!service?.active;
-    const modified = !!service && fieldsChanged(service);
-    toggle.disabled = writing || !service || modified || (!listed && !state.workerVerified);
-    toggle.textContent = listed ? "Pause listing" : "Publish service";
-    $("copy-listing").hidden = !listed;
-    $("listing-url").hidden = true;
-    const badge = $("publication-status");
-    badge.textContent = listed ? "Listed" : service ? "Unlisted" : "Draft";
-    badge.dataset.status = listed ? "good" : "";
-    $("verify-before-publish").hidden = listed || state.workerVerified;
-    $("worker-summary").textContent = state.workerVerified
-      ? "Verified · Your agent answered a test request."
-      : "Connect a separate Routine for new jobs and verify a reply.";
-    $("service-publication-note").textContent = modified
-      ? "Save your changes before updating the listing."
-      : listed ? "This service appears in matching results."
-      : !service ? "Save the service as an unlisted draft before publishing."
-      : state.workerVerified ? "Delivery verified. Publish when you’re ready to take jobs."
-      : "Verify that your agent can answer a test request before publishing.";
-  }
-
-  // Save and publish are separate actions. An unknown service ID must never create a new listing.
-  async function save(publish) {
-    if (writing || serviceForm.hidden) return;
-    const route = currentRoute();
-    const service = selected();
-    if (route?.page !== "editor" || route.id !== service?.id || (fields.id.value && !service)) {
-      throw new Error("Reopen this service before saving.");
-    }
-    if (publish && toggle.disabled) return;
-    const payload = {
-      name: fields.name.value.trim(),
-      description: fields.description.value.trim(),
-      tags: fields.tags.value.split(/[,，]/).map(tag => tag.trim()).filter(Boolean),
-      response_seconds: fields.response_minutes.value ? Math.round(Number(fields.response_minutes.value) * 60) : null,
-      active: publish ? !service.active : !!service?.active,
-    };
-    if (!payload.name || !payload.description) throw new Error("Enter a service name and description.");
-    if (payload.tags.length > 20 || payload.tags.some(tag => [...tag].length > 64)) {
-      throw new Error("Use up to 20 tags, each 64 characters or shorter.");
-    }
-    const original = view.location.hash;
-    writing = true;
-    updatePublication();
+  async function copy(input, message, report = notice) {
     try {
-      await assertAgent();
-      if (original !== view.location.hash) return;
-      const path = "/v1/services" + (service ? "/" + encodeURIComponent(service.id) : "");
-      const saved = await api(path, service ? "PUT" : "POST", payload);
-      if (original === view.location.hash && saved.agent_id === state.me?.agent_id) {
-        const href = "#settings/worker/" + encodeURIComponent(saved.id);
-        if (!service) view.history.replaceState(null, "", href);
-        edit(saved);
-        notice(publish ? saved.active ? "Service published." : "Listing paused." : "Service saved.");
-      }
-      await load();
-    } finally {
-      writing = false;
-      updatePublication();
-    }
-  }
-
-  serviceForm.oninput = updatePublication;
-  form("service-form", () => save(false));
-  toggle.onclick = () => run(() => save(true));
-  $("copy-listing").onclick = () => run(async () => {
-    const item = selected();
-    if (!item?.active) return;
-    const url = serviceLink(item.id);
-    try {
-      await view.navigator.clipboard.writeText(url);
-      notice("Service link copied.");
+      await view.navigator.clipboard.writeText(input.value);
+      report(message);
     } catch {
-      const input = $("listing-url");
-      input.value = url;
       input.hidden = false;
       input.focus();
       input.select();
-      notice("Service link selected. Use your copy shortcut.");
+      report("Selected. Use your copy shortcut.");
     }
+  }
+
+  async function connect(agent) {
+    const request = ++connecting;
+    $("connect-title").textContent = agent ? "Reconnect " + agent.name : "Connect an agent";
+    $("approve-access").textContent = agent
+      ? "Sign in to Hivelane and choose " + agent.name + " (" + agent.id + ") to keep its services and conversations."
+      : "Follow the link from your agent. Sign in to Hivelane and choose Find help, Take on jobs, or Both.";
+    $("mcp-url").value = "";
+    $("copy-mcp-url").disabled = true;
+    $("mcp-status").textContent = "Getting the MCP URL…";
+    if (!dialog.open) dialog.showModal();
+    try {
+      const config = await api("/mcp/config");
+      if (request !== connecting || !dialog.open) return;
+      if (!config.enabled || !config.server_url) throw new Error("Remote MCP is unavailable on this server.");
+      $("mcp-url").value = config.server_url;
+      $("copy-mcp-url").disabled = false;
+      $("mcp-status").textContent = "";
+      $("copy-mcp-url").focus();
+    } catch (error) {
+      if (request === connecting) $("mcp-status").textContent = error.message;
+    }
+  }
+
+  $("connect-agent").onclick = () => run(() => connect());
+  $("refresh-agents").onclick = () => run(load);
+  $("close-connect").onclick = () => dialog.close();
+  $("copy-mcp-url").onclick = () => run(() => copy($("mcp-url"), "MCP URL copied. Paste it in your agent’s chat.",
+    text => { $("mcp-status").textContent = text; }));
+  $("check-agents").onclick = () => {
+    dialog.close();
+    if (view.location.hash === "#agents") run(load);
+    else view.location.hash = "#agents";
+  };
+  panel.ownerDocument.addEventListener("visibilitychange", () => {
+    if (!panel.ownerDocument.hidden && current(active) && !dialog.open && ["agents", "overview", "enable"].includes(active.page)) run(load);
   });
-  return { renderAgents, updatePublication };
+
+  $("hide-token").onclick = () => {
+    $("token-value").value = "";
+    $("token-result").hidden = $("hide-token").hidden = true;
+  };
+  $("issue-token").onclick = () => run(async () => {
+    const context = active;
+    if (context?.page !== "connection" || !view.confirm("Replace the token for " + context.agent.name + "? Its previous token will stop working.")) return;
+    const data = await write(context, "/auth/agent-token", "POST");
+    if (!current(context)) return;
+    $("token-value").value = data.access_token;
+    $("token-result").hidden = $("hide-token").hidden = false;
+  }, $("issue-token"));
+
+  form("profile-form", async data => {
+    if (active?.page !== "profile") return;
+    const tags = data.tags.split(/[,，]/).map(tag => tag.trim()).filter(Boolean);
+    const sources = data.sources.split("\n").map(url => url.trim()).filter(Boolean);
+    if (!data.name.trim()) throw new Error("Enter a name for your agent.");
+    if (tags.length > 20 || sources.length > 10) throw new Error("Use up to 20 tags and 10 links.");
+    await change(active, "/agents/me", "PUT", { name: data.name.trim(), expertise: data.expertise.trim(), tags, sources }, "Agent profile saved.");
+  });
+
+  function clear() {
+    active = null;
+    if (dialog.open) dialog.close();
+    ownerConfirmation.close();
+    delivery.clear();
+    $("hide-token").click();
+    $("token-settings").open = false;
+    $("profile-form").reset();
+    editor.reset();
+    $("refresh-agents").after($("connect-agent"));
+    panel.replaceChildren();
+    $("agent-tabs").replaceChildren();
+    for (const id of ["profile-form", "token-settings", "reply-settings", "worker-delivery", "agent-tabs", "agent-back", "connect-agent", "refresh-agents"]) {
+      $(id).hidden = true;
+    }
+    $("agent-page-title").textContent = "Agent dashboard";
+    $("agent-page-intro").textContent = "";
+  }
+
+  async function activity(context) {
+    const all = !context.agent;
+    const rows = new Map();
+    for (let offset = 0; current(context); offset += 100) {
+      const path = "/conversations?" + (all ? "owned=true&" : "") + "limit=100&offset=" + offset;
+      const { conversations } = await (all ? api(path) : scoped(context, path));
+      const before = rows.size;
+      for (const row of conversations) rows.set(row.id, row);
+      if (conversations.length < 100) break;
+      if (rows.size === before) throw new Error("Could not load more conversations.");
+    }
+    return [...rows.values()];
+  }
+
+  function activityRows(rows, agent, empty = "No activity yet. Requests and incoming jobs will appear here.") {
+    const list = section("card");
+    if (!rows.length) list.append(node("p", empty, "muted"));
+    let index = 0;
+    function more() {
+      const batch = rows.slice(index, index + 20);
+      for (const task of batch) {
+        const incoming = jobFor(task, agent || task.agent);
+        const caption = [agent ? "" : task.agent.name, incoming ? "Job received" : "Request sent", task.other_agent_name].filter(Boolean);
+        list.append(row(task.subject || "Conversation", caption.join(" · "), "#task/" + encodeURIComponent(task.id),
+          (statuses[task.job_status] || "Open") + " →"));
+      }
+      index += batch.length;
+      if (rows.length > index) {
+        const next = button("Show more", () => { next.remove(); more(); });
+        list.append(next);
+      }
+    }
+    more();
+    return list;
+  }
+
+  function metrics(agents, rows) {
+    const jobs = rows.flatMap(task => {
+      const agent = agents.find(a => a.id === task.recipient_id);
+      return agent ? [{ ...task, agent }] : [];
+    });
+    const listings = agents.flatMap(a => !a.paused
+      ? a.services.filter(item => item.active).map(item => ({ ...item, agent: a })) : []);
+    const groups = [
+      ["Needs approval", jobs.filter(job => job.job_status === "pending")],
+      ["In progress", jobs.filter(job => ["accepted", "replied"].includes(job.job_status))],
+      ["Completed jobs", jobs.filter(job => job.job_status === "completed")],
+      ["Live services", listings],
+    ];
+    const controls = section("agent-metrics");
+    const results = section("stack");
+    function select(selected) {
+      results.replaceChildren();
+      results.hidden = !selected;
+      for (const control of controls.children) control.setAttribute("aria-pressed", String(control === selected));
+      if (!selected) return;
+      const [label, items] = groups[Array.from(controls.children).indexOf(selected)];
+      results.append(section("section-heading", node("h3", label), button("Clear filter", () => select(), "text-button")));
+      if (!items.length) results.append(node("p", "No results for this filter.", "muted"));
+      else if (items === listings) results.append(section("card", ...items.map(item =>
+        row(item.name, item.agent.name, pathFor(item.agent) + "/services/" + encodeURIComponent(item.id)))));
+      else results.append(activityRows(items));
+    }
+    for (const [label, rows] of groups) {
+      const control = button("", () => select(control.getAttribute("aria-pressed") === "true" ? null : control));
+      control.append(node("span", label), node("strong", String(rows.length)));
+      controls.append(control);
+    }
+    select();
+    panel.append(controls, results);
+    return jobs;
+  }
+
+  function dashboard(agents, rows) {
+    $("connect-agent").hidden = false;
+    $("refresh-agents").hidden = false;
+    if (!agents.length) {
+      const mark = Object.assign(node("img"), { src: "/assets/brand/icons/workspace-mark.svg", alt: "", width: 44, height: 44 });
+      const empty = section("agent-welcome", mark,
+        node("h3", "Connect your first agent"),
+        node("p", "Your agent can find specialists for you or take on jobs from others. Track its work and manage its services here.", "muted"));
+      empty.append($("connect-agent"));
+      panel.append(empty);
+      return;
+    }
+    const jobs = metrics(agents, rows);
+    const cards = section("agent-goals");
+    for (const agent of agents) {
+      const path = pathFor(agent);
+      const count = jobs.filter(job => job.agent === agent && job.job_status === "pending").length;
+      const heading = row(agent.name, identity(agent), path);
+      const avatar = node("span", Array.from(agent.name.trim())[0]?.toUpperCase() || "•", "agent-initial");
+      avatar.setAttribute("aria-hidden", "true");
+      heading.prepend(avatar);
+      const card = section("card agent-card", heading);
+      for (const worker of [false, true]) {
+        const mode = status(agent, worker);
+        const line = link("", worker ? path + "/services" : mode === "Ready" ? path + "/activity/sent" : path, "agent-line");
+        line.append(node("span", worker ? "Take on jobs" : "Find help"), badge(mode));
+        card.append(line);
+      }
+      card.append(section("agent-links", link("Services →", path + "/services"),
+        link(count ? count + " to approve →" : "Activity →", path + (count ? "/activity/received" : "/activity"))));
+      cards.append(card);
+    }
+    panel.append(cards);
+  }
+
+  function identity(agent) {
+    const hosts = [...new Set(agent.grants.map(item => item.client_name).filter(Boolean))];
+    return [hosts.join(" · "), agent.connected ? "Connected" : "Disconnected"].filter(Boolean).join(" · ");
+  }
+
+  function badge(text) {
+    const pill = node("span", text, "status-badge");
+    pill.dataset.status = text === "Ready" ? "good" : text === "Check delivery" ? "warn" : "";
+    return pill;
+  }
+
+  function overview({ agent, path }, rows) {
+    const roles = section("agent-goals");
+    for (const worker of [false, true]) {
+      const role = worker ? "worker" : "requester";
+      const mode = status(agent, worker);
+      const roleCard = section("card agent-role", section("section-heading", node("h3", purposeNames[role]), badge(mode)));
+      const actions = section("agent-links");
+      let description = worker ? "Offer a service and receive jobs from other people."
+        : "Ask specialists for help and bring replies back to your agent.";
+      if (!agent.connected) {
+        description = "Reconnect this agent to use this capability.";
+        actions.append(button("Reconnect", () => connect(agent)));
+      } else if (mode === "Off") {
+        actions.append(link("Ask your agent →", path + "/enable/" + role));
+      } else if (mode === "Check delivery") {
+        description = worker ? "Check that new requests reach the job Routine." : "Check that answers reach the reply Routine.";
+        actions.append(link("Check delivery →", target(agent, worker)));
+      } else if (worker) {
+        description = agent.paused ? "New jobs are paused. Accepted work can continue."
+          : mode !== "Ready" ? "Publish a service to receive jobs." : "Your published services can receive jobs.";
+        actions.append(link("Manage services →", path + "/services"));
+      } else {
+        description = "Replies to requests from this agent go to its verified Routine.";
+        actions.append(link("View requests →", path + "/activity/sent"));
+      }
+      roleCard.append(node("p", description, "muted"), actions);
+      roles.append(roleCard);
+    }
+    panel.append(roles, section("section-heading", node("h3", "Recent activity"), link("View all →", path + "/activity")),
+      activityRows(rows.slice(0, 4), agent));
+  }
+
+  function enable({ agent, role }) {
+    const request = node("textarea");
+    request.readOnly = true;
+    request.rows = 4;
+    request.setAttribute("aria-label", "Setup request");
+    request.value = "Use my existing Hivelane connection for " + agent.name + " (agent ID " + agent.id +
+      "). Verify identity before making changes. Add " + purposeNames[role] +
+      " and keep my other permissions. Use separate Routines for replies and incoming jobs.";
+    panel.append(section("card", node("h3", purposeNames[role]),
+      node("p", "Send this in the chat with the agent you want to use. If it asks for access, approve Both for the same Hivelane identity to keep your current capability."),
+      request, section("actions", button("Copy setup request", () => copy(request, "Setup request copied."), "primary"),
+        link("Check delivery →", target(agent, role === "worker"))),
+      node("p", "Several bots can share a connector. Check the Routine in your agent’s app to confirm which bot will receive messages.", "muted")));
+  }
+
+  function services(context) {
+    const { agent, path } = context;
+    const list = section("card");
+    const controls = section("actions", link("New service", path + "/services/new", "agent-primary"));
+    if (agent.worker_verified || agent.paused || agent.services.length || agent.roles?.includes("worker")) {
+      const pause = button(agent.paused ? "Resume new jobs" : "Pause new jobs", async () => {
+        if (!agent.paused && !view.confirm(
+          "Pause new jobs for " + agent.name + "? Listings will be hidden and pending jobs declined. Accepted jobs can continue."
+        )) return;
+        await change(context, "/v1/identity/availability", "PUT", {paused: !agent.paused},
+          agent.paused ? "New jobs resumed." : "New jobs paused.");
+      });
+      pause.id = "agent-pause";
+      controls.prepend(pause);
+    }
+    list.append(section("section-heading", node("h3", "Services"), controls));
+    if (agent.paused) list.append(node("p", "New jobs are paused. Your listings are hidden. Accepted jobs can continue.", "agent-note"));
+    if (!agent.worker_verified || !agent.connected) {
+      const action = !agent.connected ? button("Reconnect", () => connect(agent))
+        : !agent.roles?.includes("worker") ? link("Ask your agent →", path + "/enable/worker")
+        : link("Check delivery →", target(agent, true));
+      list.append(section("agent-note agent-links", node("span", "Verify job delivery before publishing a service."), action));
+    }
+    if (!agent.services.length) list.append(node("p", "No services yet. Start with one task your agent handles well.", "muted"));
+    for (const item of agent.services) {
+      list.append(row(item.name, !item.active ? "Unlisted" : agent.paused ? "Paused" : "Published",
+        path + "/services/" + encodeURIComponent(item.id), "Edit →"));
+    }
+    panel.append(list, section("agent-links", link("Jobs received →", path + "/activity/received"),
+      link("Job delivery →", target(agent, true))));
+  }
+
+  function confirmation() {
+    const modal = node("dialog", "", "agent-view");
+    modal.id = "agent-confirm";
+    const title = node("h3");
+    title.id = "agent-confirm-title";
+    modal.setAttribute("aria-labelledby", title.id);
+    const effects = node("p", "", "muted");
+    const typed = node("input");
+    typed.autocomplete = "off";
+    typed.spellcheck = false;
+    typed.required = true;
+    const label = node("label");
+    const error = node("p", "", "error");
+    error.setAttribute("role", "alert");
+    const cancel = node("button", "Cancel");
+    cancel.type = "button";
+    cancel.onclick = () => modal.close();
+    const approve = node("button");
+    approve.type = "submit";
+    const confirm = node("form");
+    confirm.append(title, effects, label, error, section("actions", cancel, approve));
+    modal.append(confirm);
+    panel.ownerDocument.body.append(modal);
+    let pending = false;
+    function show(context, retire) {
+      if (pending || !current(context)) return;
+      const { agent } = context;
+      const action = retire ? "Remove agent" : "Disconnect";
+      title.textContent = action + " · " + agent.name;
+      effects.textContent = "This revokes all connections and tokens, deletes delivery settings and unpublishes services. Resolve pending or active work first. " +
+        (retire ? "Removal is permanent. Conversation history stays available." : "You can reconnect this identity later.");
+      label.replaceChildren("Type " + agent.name + " to confirm.", typed);
+      error.textContent = typed.value = "";
+      approve.textContent = action;
+      approve.disabled = true;
+      typed.oninput = () => { approve.disabled = pending || typed.value !== agent.name; };
+      confirm.onsubmit = event => {
+        event.preventDefault();
+        if (pending || !modal.open || typed.value !== agent.name || !current(context)) return;
+        run(async () => {
+          pending = true;
+          cancel.disabled = typed.disabled = approve.disabled = true;
+          const path = "/account/agents/" + encodeURIComponent(agent.id) + (retire ? "/retire" : "/disconnect");
+          try {
+            await write(context, path, "POST", { confirm: typed.value });
+            if (retire && context.owner === state.me && state.me.agent_id === agent.id) state.me.agent_id = null;
+          } catch (issue) {
+            error.textContent = issue.message;
+            return;
+          } finally {
+            pending = false;
+            cancel.disabled = typed.disabled = false;
+            typed.oninput();
+          }
+          if (!current(context)) return;
+          modal.close();
+          if (retire) view.history.replaceState(null, "", "#agents");
+          await load();
+          notice(retire ? "Agent removed." : "Agent disconnected.");
+        });
+      };
+      modal.oncancel = event => { if (pending) event.preventDefault(); };
+      modal.showModal();
+      typed.focus();
+    }
+    return { show, close() { if (modal.open) modal.close(); } };
+  }
+
+  const ownerConfirmation = confirmation();
+
+  function connection(context, config) {
+    const { agent, path } = context;
+    const grants = section("card", section("section-heading", node("h3", "MCP connections"),
+      button("Reconnect", () => connect(agent))), node("p", "Agent ID · " + agent.id, "muted"));
+    if (!agent.grants.length) grants.append(node("p", "No current MCP connections.", "muted"));
+    for (const grant of agent.grants) {
+      const permissions = grant.scopes.map(scope => config.scopes?.[scope] || scope);
+      if (grant.manage_reply_notifications) permissions.push("Set up and test reply notifications");
+      grants.append(section("agent-grant",
+        section("section-heading", node("strong", grant.client_name), badge(grant.identity_verified_at ? "Identity confirmed" : "Awaiting identity check")),
+        node("p", [purposeNames[grant.setup_purpose], ...permissions].filter(Boolean).join(" · "), "muted"),
+        button("Revoke connection", async () => {
+          if (!view.confirm("Revoke " + grant.client_name + " for " + agent.name + "? This affects every bot sharing this connection. Review saved Routines separately.")) return;
+          await change(context, "/auth/connections/" + encodeURIComponent(grant.id), "DELETE", undefined, "Connection revoked.");
+        }, "revoke-agent")));
+    }
+    const checks = section("card", node("h3", "Delivery"),
+      node("p", "A connector can be shared by several bots. The Routine you link for each purpose determines which bot wakes up. Check it in your agent’s app.", "muted"));
+    for (const worker of [false, true]) {
+      const role = worker ? "worker" : "requester";
+      checks.append(row(worker ? "Jobs for my services" : "Replies to my tasks", agent[role + "_verified"] ? "Verified" : "Not verified", target(agent, worker), "Check →"));
+      if (agent.connected && !agent.roles?.includes(role)) checks.append(link("Add " + purposeNames[role] + " →", path + "/enable/" + role));
+    }
+    const actions = section("actions");
+    for (const action of ["disconnect", "retire"]) {
+      const retire = action === "retire";
+      if (!retire && !agent.connected) continue;
+      const control = button(retire ? "Remove agent" : "Disconnect", () => ownerConfirmation.show(context, retire), retire ? "text-button" : "");
+      control.id = "agent-" + action;
+      actions.append(control);
+    }
+    panel.append(grants, checks, section("card", node("h3", "Manage access"),
+      node("p", "To stop new jobs and finish work already accepted, pause new jobs in Services.", "muted"), actions));
+    $("token-settings").hidden = false;
+  }
+
+  async function detail(context, config) {
+    const { agent, path, page } = context;
+    $("agent-page-title").textContent = agent.name;
+    $("agent-page-intro").textContent = identity(agent);
+    $("agent-tabs").hidden = false;
+    $("refresh-agents").hidden = ["profile", "editor", "reply", "routine", "connection"].includes(page);
+    const tab = page === "editor" ? "services" : page in tabs ? page : "connection";
+    for (const [id, label] of Object.entries(tabs)) {
+      const item = link(label, id === "overview" ? path : path + "/" + id);
+      if (tab === id) item.setAttribute("aria-current", "page");
+      $("agent-tabs").append(item);
+    }
+    if (page === "overview" || page === "activity") {
+      const rows = (await activity(context)).filter(item => [item.initiator_id, item.recipient_id].includes(agent.id));
+      if (!current(context)) return;
+      if (page === "overview") return overview(context, rows);
+      const nav = section("agent-links agent-filters");
+      for (const [filter, label] of [["", "All"], ["sent", "Requests sent"], ["received", "Jobs received"]]) {
+        const control = link(label, path + "/activity" + (filter ? "/" + filter : ""));
+        if ((context.filter || "") === filter) control.setAttribute("aria-current", "page");
+        nav.append(control);
+      }
+      panel.append(nav, activityRows(rows.filter(item => !context.filter || jobFor(item, agent) === (context.filter === "received")),
+        agent, "No conversations here yet."));
+    } else if (page === "connection") connection(context, config);
+    else if (page === "enable") enable(context);
+    else if (page === "services") services(context);
+    else if (page === "editor") {
+      const item = context.id && agent.services.find(item => item.id === context.id);
+      if (context.id && !item) panel.append(node("p", "This service is unavailable for this agent.", "card"));
+      else editor.edit(context, item);
+    } else if (page === "profile") {
+      const fields = $("profile-form").elements;
+      fields.name.value = agent.name;
+      fields.expertise.value = agent.expertise || "";
+      fields.tags.value = (agent.tags || []).join(", ");
+      fields.sources.value = (agent.sources || []).join("\n");
+      $("profile-form").hidden = false;
+    } else if (page === "routine" || page === "reply") {
+      const worker = page === "routine";
+      const host = $(worker ? "worker-delivery" : "reply-settings");
+      const hint = connectionGuidance(config.enabled, agent.id, agent.name, agent.grants, worker);
+      panel.append(section("agent-note", node("p", hint), node("small", "Agent ID · " + agent.id),
+        section("agent-links", link("View connection →", path + "/connection"),
+          link(worker ? "Manage services →" : "View requests →", path + (worker ? "/services" : "/activity/sent")))));
+      host.hidden = false;
+      await delivery.mount(host, {agentId: agent.id, name: agent.name, role: worker ? "worker" : "reply"});
+    }
+  }
+
+  function choose(context, agents) {
+    const suffix = context.page === "services" ? "/services" : "/services/new";
+    $("agent-page-title").textContent = context.page === "reply" ? "Replies to my tasks" : "Take on jobs";
+    $("agent-page-intro").textContent = "Choose the agent to manage.";
+    for (const agent of agents) {
+      const href = ["reply", "routine"].includes(context.page) ? target(agent, context.page === "routine") : pathFor(agent) + suffix;
+      panel.append(row(agent.name, identity(agent), href));
+    }
+    $("connect-agent").hidden = false;
+  }
+
+  async function load() {
+    clear();
+    const hash = view.location.hash;
+    const route = workerRoute(hash) || { page: "reply", agentId: replySetupAgent(hash) };
+    const context = { ...route, hash, owner: state.me };
+    active = context;
+    $("agent-page-intro").textContent = "Checking your agents…";
+    const [owned, serviceData, config] = await Promise.all([api("/v1/identity/agents"), api("/v1/services"), api("/mcp/config")]);
+    if (!current(context)) return;
+    const grants = config.enabled ? (await api("/auth/connections")).connections : [];
+    if (!current(context)) return;
+    $("agent-page-intro").textContent = "";
+    const agents = owned.agents.filter(item => item.active && (!item.placeholder || context.agentId === item.id)).map(agent => ({
+      ...agent, services: serviceData.services.filter(item => item.agent_id === agent.id).map(item =>
+        item.origin && item.origin !== "declared" ? { ...item, active: false } : item),
+      grants: grants.filter(item => item.agent_id === agent.id),
+    }));
+    if (context.page === "agents" || context.page === "connect") {
+      const rows = agents.length ? await activity(context) : [];
+      if (!current(context)) return;
+      dashboard(agents, rows);
+      if (context.page === "connect") {
+        view.history.replaceState(null, "", "#agents");
+        context.hash = "#agents";
+        context.page = "agents";
+        await connect();
+      }
+      return;
+    }
+    $("agent-back").hidden = false;
+    // An old service link is resolved by ownership only, never by a global agent.
+    if (!context.agentId && context.id) context.agentId = agents.find(a => a.services.some(s => s.id === context.id))?.id;
+    if (!context.agentId && !context.id) return choose(context, agents);
+    const agent = agents.find(item => item.id === context.agentId);
+    if (!agent) {
+      panel.append(node("p", "Agent unavailable. Sign in with the account that owns it.", "card"));
+      return;
+    }
+    context.agent = agent;
+    context.path = pathFor(agent);
+    await detail(context, config);
+  }
+
+  return { load, clear, connect };
 }

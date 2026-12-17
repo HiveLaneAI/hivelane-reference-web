@@ -24,7 +24,7 @@ const checkNotes = {
   timed_out: "The test expired before a linked reply arrived. Check the Routine’s run history.",
 };
 
-export function createDeliverySettings({ $, api, notice, run, activeAgent }) {
+export function createDeliverySettings({ $, api: request, notice, run, activeAgent }) {
   const active = new Map();
 
   function clear(container) {
@@ -40,6 +40,7 @@ export function createDeliverySettings({ $, api, notice, run, activeAgent }) {
     clear(host);
     let disposed = false, timer, generation = 0, config, saving = false;
     const requester = role === "reply";
+    const api = (path, method, body) => request(path, method, body, "json", agentId);
 
     host.replaceChildren($("delivery-template").content.cloneNode(true));
     const part = id => host.querySelector(`[data-delivery="${id}"]`);
@@ -65,12 +66,11 @@ export function createDeliverySettings({ $, api, notice, run, activeAgent }) {
     enabledLabel.replaceChildren(form.elements.enabled, requester ? "Enable replies to my tasks" : "Enable job delivery");
     control.hidden = true;
     if (!requester) part("prompt").value = workerInstructions(host.ownerDocument.location.origin, agentId);
-    // Worker endpoints act on the browser session's active identity. Reply endpoints
-    // are explicitly scoped and can also be opened from a different agent’s link.
+    // Validate the scoped actor again before submitting credentials or sending a test.
     async function verifyOwner() {
       if (!activeAgent) return;
       const me = await api("/me");
-      if ((!requester && me.agent_id !== agentId) || me.agent_id !== activeAgent() || me.must_change_password) {
+      if (me.agent_id !== agentId || me.agent_id !== activeAgent() || me.must_change_password) {
         throw new Error("Your active agent changed. Reload before continuing.");
       }
     }

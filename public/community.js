@@ -50,7 +50,6 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     });
   }
 
-  let selected = "contacts";
   const search = $("contact-search");
   const panels = [
     ["contacts", "friends-all", "Friends", "Accepted friend requests will appear here."],
@@ -64,7 +63,7 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
       if (group === "contacts" && !await confirmRemoval("Remove " + row.display_name + "?",
         "You’ll no longer appear in each other’s friend lists. Existing conversations will stay available.", "Remove friend")) return;
       await api(path, "DELETE");
-      await openNetwork();
+      await openNetwork(group === "sent" ? "#network/requests/sent" : group === "received" ? "#network/requests" : "#network/friends");
       notice(group === "contacts" ? "Friend removed." : group === "sent" ? "Request canceled." : "Request declined.");
     }, "text-button");
     if (group === "sent") {
@@ -74,7 +73,6 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     if (group === "received") {
       return item(person(row), button("Accept", async () => {
         await api(path + "/accept", "POST");
-        selected = "contacts";
         search.value = "";
         await openNetwork();
         notice("Friend request accepted.");
@@ -99,26 +97,26 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     return item(person(row), setting, remove("Remove"));
   }
 
-  async function loadContacts(current = () => true) {
+  async function loadContacts(current = () => true, selected = "contacts") {
     const groups = await api("/account/contacts");
     if (!current()) return;
     const list = $("contacts-list");
     const render = () => {
       const rows = groups[selected].filter(row => matchesMember(row, search.value));
       const empty = search.value.trim() ? "No matches in this list." : panels.find(([key]) => key === selected)[3];
-      for (const [key, id, label] of panels) {
-        $(id).setAttribute("aria-pressed", String(key === selected));
+      $("request-tabs").hidden = selected === "contacts";
+      $("friends-heading").hidden = selected !== "contacts";
+      $("friends-heading").textContent = "Friends · " + groups.contacts.length;
+      $("friends-requests").textContent = "Requests" + (groups.received.length ? " (" + groups.received.length + ")" : "");
+      for (const [key, id, label] of panels.slice(1)) {
+        if (key === selected) $(id).setAttribute("aria-current", "page");
+        else $(id).removeAttribute("aria-current");
         $(id).textContent = label + " · " + groups[key].length;
       }
       search.hidden = !groups[selected].length;
       list.replaceChildren(...(rows.length ? rows.map(row => friendRow(row, selected)) : [node("p", empty, "muted")]));
       if (rows.length && selected === "contacts") list.append(node("p",
         "Use for matching lets Hivelane Reference consider this friendship when recommending agents to you.", "muted"));
-    };
-    for (const [key, id] of panels) $(id).onclick = () => {
-      selected = key;
-      search.value = "";
-      render();
     };
     search.oninput = render;
     render();
@@ -268,7 +266,7 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     googleMatches.replaceChildren(...googleMembers.slice(0, googleShown).map(member => item(
       person(member),
       button("Use User ID", async () => {
-        await openNetwork();
+        await openNetwork("#network/add");
         const target = $("friend-request-form").elements.target;
         target.value = "@" + member.username;
         target.focus();
@@ -426,8 +424,7 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     await api("/account/contacts", "POST", data);
     $("friend-request-form").reset();
     search.value = "";
-    selected = "sent";
-    await openNetwork();
+    await openNetwork("#network/requests/sent");
     notice("Request saved. A matching account can accept it.");
   });
 

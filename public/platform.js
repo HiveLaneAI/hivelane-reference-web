@@ -1,9 +1,4 @@
-import { createAgentViews } from "./workspace/agent-views.js";
-
 export function createPlatformConsole({api, state, $, node, button, form, notice, run, entered, updateMatchingConsent}) {
-  const { renderAgents, updatePublication } = createAgentViews({
-    api, state, $, node, button, form, notice, run, entered, load,
-  });
   function options(id, rows, label, value = r => r.id) {
     const select = $(id), old = select.value;
     select.replaceChildren(...rows.map(row => { const option = node("option", label(row)); option.value = value(row); return option; }));
@@ -27,7 +22,6 @@ export function createPlatformConsole({api, state, $, node, button, form, notice
     if (previousEngine !== engineChoice.value) updateMatchingConsent();
     state.ownedAgents = owned.agents;
     state.serviceOfferings = serviceData.services;
-    renderAgents();
     options("import-source",sourceData.connections.filter(s=>s.active),s=>`${s.provider} / ${s.namespace} · cursor ${s.cursor || "none"}`);
     options("grant-source",sourceData.connections.filter(s=>s.active),s=>`${s.provider} / ${s.namespace}`);
     options("grant-engine",engines,e=>e.name);
@@ -95,5 +89,5 @@ export function createPlatformConsole({api, state, $, node, button, form, notice
     });
     $("connector-sync-list").replaceChildren(...cards);
   }
-  return {load, loadConnectorSettings, updatePublication};
+  return {load, loadConnectorSettings};
 }

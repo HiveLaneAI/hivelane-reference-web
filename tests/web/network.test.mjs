@@ -25,6 +25,8 @@ test("Network deep links show one page and fetch only its data", async t => {
     calls.push(path);
     if (path === "/account/google?include_connected=false&preview=true") return { enabled: true, imported: {contacts_included: true, members} };
     if (path === "/account/network") return { visible: true, suggestions: [], workers: {} };
+    if (path === "/account/contacts") return { contacts: [], received: [], sent: [] };
+    if (path.endsWith("/friends")) return { friends: [] };
     if (path === "/account/network/members/river") return river;
     if (path === "/account/network/members/former") throw new Error("This member profile is unavailable.");
     if (path === "/v1/services") return { services: [] };
@@ -60,7 +62,7 @@ test("Network deep links show one page and fetch only its data", async t => {
   assert.equal($("network-google-matches").rows.length, 0);
   calls.length = 0;
   $("network-import").click();
-  assert.equal(dom.window.location.hash, "#settings/sources");
+  assert.equal(dom.window.location.hash, "#settings/sources/google");
   assert.deepEqual(calls, []);
   for (const username of ["river", "former"]) {
     const hash = "#network/member/" + username;
@@ -68,7 +70,8 @@ test("Network deep links show one page and fetch only its data", async t => {
     dom.window.history.replaceState(null, "", "/app" + hash);
     calls.length = 0;
     await network.load();
-    assert.deepEqual(calls, ["/account/network/members/" + username]);
+    const path = "/account/network/members/" + username;
+    assert.deepEqual(calls, username === "former" ? [path] : [path, "/account/contacts", path + "/friends"]);
     const profile = $("network-member");
     assert.equal(profile.hidden, false);
     if (username === "river") {
