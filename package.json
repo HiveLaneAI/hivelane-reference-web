@@ -6,13 +6,15 @@
   "scripts": {
     "vendor": "node scripts/vendor-web.mjs",
     "vendor:check": "node scripts/vendor-web.mjs --check",
-    "test": "node --test tests/web/*.test.mjs"
+    "test": "node --test tests/web/*.test.mjs",
+    "test:browser": "node --test tests/browser/*.test.mjs"
   },
   "dependencies": {
     "dompurify": "3.5.0",
     "marked": "18.3.0"
   },
   "devDependencies": {
-    "jsdom": "29.1.1"
+    "jsdom": "29.1.1",
+    "playwright": "1.65.2"
   }
 }

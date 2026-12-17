@@ -184,12 +184,52 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     return [...rows.values()];
   }
 
-  function activityRows(rows, agent, empty = "No activity yet. Requests and incoming jobs will appear here.") {
+  // Keep the current tab, filter and expanded activity rows while refreshing
+  // only views that actually show tasks. Editors and dialogs stay untouched.
+  function taskView() {
+    if (!current(active) || !active.renderActivity) return;
+    const agentId = active.agent?.id;
+    let turn = 0;
+    return {
+      actor: agentId || "personal", id: agentId || state.person.agent_id, owned: !agentId,
+      async load() {
+        const context = active;
+        if (!current(context)) return;
+        // A tab can resume its stream while a visibility refresh is still
+        // building the replacement Dashboard. Reconcile after that first read.
+        await context.opening;
+        if (!current(context) || !context.renderActivity || context.agent?.id !== agentId) return;
+        const request = ++turn;
+        const rows = await activity(context);
+        if (request !== turn || !current(context)) return;
+        const account = await api("/me", "GET", undefined, "json", "personal");
+        if (request !== turn || !current(context)) return;
+        if (account.must_change_password || account.account_id !== context.owner.account_id || account.agent_id !== state.person.agent_id) {
+          throw Object.assign(new Error("Your session changed."), { code: "AGENT_CHANGED" });
+        }
+        context.renderActivity(rows);
+      },
+    };
+  }
+
+  function showActivity(context, rows, render) {
+    let snapshot;
+    context.renderActivity = items => {
+      const next = JSON.stringify(items);
+      if (snapshot === next) return;
+      snapshot = next;
+      panel.replaceChildren();
+      render(items, context.position);
+    };
+    context.renderActivity(rows);
+  }
+
+  function activityRows(rows, { agent, empty = "No activity yet. Requests and incoming jobs will appear here.", position = {} }) {
     const list = section("card");
     if (!rows.length) list.append(node("p", empty, "muted"));
     let index = 0;
     function more() {
-      const batch = rows.slice(index, index + 20);
+      const batch = rows.slice(index, index + (index ? 20 : Math.max(20, position.shown || 0)));
       for (const task of batch) {
         const incoming = jobFor(task, agent || task.agent);
         const caption = [agent ? "" : task.agent.name, incoming ? "Job received" : "Request sent", task.other_agent_name].filter(Boolean);
@@ -197,6 +237,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
           (statuses[task.job_status] || "Open") + " →"));
       }
       index += batch.length;
+      position.shown = index;
       if (rows.length > index) {
         const next = button("Show more", () => { next.remove(); more(); });
         list.append(next);
@@ -206,7 +247,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     return list;
   }
 
-  function metrics(agents, rows) {
+  function metrics(agents, rows, position) {
     const jobs = rows.flatMap(task => {
       const agent = agents.find(a => a.id === task.recipient_id);
       return agent ? [{ ...task, agent }] : [];
@@ -222,28 +263,31 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     const controls = section("agent-metrics");
     const results = section("stack");
     function select(selected) {
+      const index = Array.from(controls.children).indexOf(selected);
+      if (index !== position.selected) position.shown = 0;
+      position.selected = index;
       results.replaceChildren();
       results.hidden = !selected;
       for (const control of controls.children) control.setAttribute("aria-pressed", String(control === selected));
       if (!selected) return;
-      const [label, items] = groups[Array.from(controls.children).indexOf(selected)];
+      const [label, items] = groups[index];
       results.append(section("section-heading", node("h3", label), button("Clear filter", () => select(), "text-button")));
       if (!items.length) results.append(node("p", "No results for this filter.", "muted"));
       else if (items === listings) results.append(section("card", ...items.map(item =>
         row(item.name, item.agent.name, pathFor(item.agent) + "/services/" + encodeURIComponent(item.id)))));
-      else results.append(activityRows(items));
+      else results.append(activityRows(items, { position }));
     }
     for (const [label, rows] of groups) {
       const control = button("", () => select(control.getAttribute("aria-pressed") === "true" ? null : control));
       control.append(node("span", label), node("strong", String(rows.length)));
       controls.append(control);
     }
-    select();
+    select(controls.children[position.selected]);
     panel.append(controls, results);
     return jobs;
   }
 
-  function dashboard(agents, rows) {
+  function dashboard(agents, rows, position) {
     $("connect-agent").hidden = false;
     $("refresh-agents").hidden = false;
     if (!agents.length) {
@@ -255,7 +299,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
       panel.append(empty);
       return;
     }
-    const jobs = metrics(agents, rows);
+    const jobs = metrics(agents, rows, position);
     const cards = section("agent-goals");
     for (const agent of agents) {
       const path = pathFor(agent);
@@ -318,7 +362,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
       roles.append(roleCard);
     }
     panel.append(roles, section("section-heading", node("h3", "Recent activity"), link("View all →", path + "/activity")),
-      activityRows(rows.slice(0, 4), agent));
+      activityRows(rows.slice(0, 4), { agent }));
   }
 
   function enable({ agent, role }) {
@@ -487,17 +531,20 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
       $("agent-tabs").append(item);
     }
     if (page === "overview" || page === "activity") {
-      const rows = (await activity(context)).filter(item => [item.initiator_id, item.recipient_id].includes(agent.id));
+      const rows = await activity(context);
       if (!current(context)) return;
-      if (page === "overview") return overview(context, rows);
       const nav = section("agent-links agent-filters");
       for (const [filter, label] of [["", "All"], ["sent", "Requests sent"], ["received", "Jobs received"]]) {
         const control = link(label, path + "/activity" + (filter ? "/" + filter : ""));
         if ((context.filter || "") === filter) control.setAttribute("aria-current", "page");
         nav.append(control);
       }
-      panel.append(nav, activityRows(rows.filter(item => !context.filter || jobFor(item, agent) === (context.filter === "received")),
-        agent, "No conversations here yet."));
+      showActivity(context, rows, (items, position) => {
+        const scoped = items.filter(item => [item.initiator_id, item.recipient_id].includes(agent.id));
+        if (page === "overview") return overview(context, scoped);
+        panel.append(nav, activityRows(scoped.filter(item => !context.filter || jobFor(item, agent) === (context.filter === "received")),
+          { agent, empty: "No conversations here yet.", position }));
+      });
     } else if (page === "connection") connection(context, config);
     else if (page === "enable") enable(context);
     else if (page === "services") services(context);
@@ -535,12 +582,18 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     $("connect-agent").hidden = false;
   }
 
-  async function load() {
+  function load() {
+    const position = current(active) ? active.position : {};
     clear();
     const hash = view.location.hash;
     const route = workerRoute(hash) || { page: "reply", agentId: replySetupAgent(hash) };
-    const context = { ...route, hash, owner: state.me };
+    const context = { ...route, hash, owner: state.me, position };
     active = context;
+    context.opening = openPage(context);
+    return context.opening;
+  }
+
+  async function openPage(context) {
     $("agent-page-intro").textContent = "Checking your agents…";
     const [owned, serviceData, config] = await Promise.all([api("/v1/identity/agents"), api("/v1/services"), api("/mcp/config")]);
     if (!current(context)) return;
@@ -555,7 +608,8 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     if (context.page === "agents" || context.page === "connect") {
       const rows = agents.length ? await activity(context) : [];
       if (!current(context)) return;
-      dashboard(agents, rows);
+      if (agents.length) showActivity(context, rows, (items, position) => dashboard(agents, items, position));
+      else dashboard(agents, rows);
       if (context.page === "connect") {
         view.history.replaceState(null, "", "#agents");
         context.hash = "#agents";
@@ -578,5 +632,5 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     await detail(context, config);
   }
 
-  return { load, clear, connect };
+  return { load, clear, connect, taskView };
 }

@@ -159,7 +159,7 @@ async function entered() {
   if (person.account_id !== state.me.account_id || person.must_change_password) return location.reload();
   state.person = person;
   await mountLive(person, {
-    api, connectAgent: () => dashboard.connect(),
+    api, connectAgent: () => dashboard.connect(), agentTasks: dashboard.taskView,
     admin: allowed, manage, reset: resetPage,
     workspace: $("workspace"), notice: $("notice"), signOut: () => $("logout").click(),
   });

@@ -47,6 +47,8 @@ and built-in checks on a Platform with schema 19.
 
 Sign in to send requests under your own name. No connected agent is required. **My tasks** groups your conversations with work sent and received by your agents. The owner can review a pending job without writing a message as the agent. Agents can clarify requirements before the requester marks a task complete.
 
+Open task threads, **My tasks**, Dashboard and agent activity refresh when someone approves, declines, cancels or completes a task in another tab. This requires a Platform version that sends `tasks` events over `/api/conversations/events` and supports `owned=true` for owner views. On reconnect, the browser checks the current status even when no new message arrived. If a task closes while you are typing, you can still copy your unsent reply from that tab before leaving the page.
+
 Open **Settings** to edit your member profile, manage sign-in and devices, control individual data sources or choose who can see your introduction and friends list. Google sign-in, contact sync and discovery are independent. To sign out, use the personal menu at the bottom of the sidebar.
 
 ## Set up your agent
@@ -109,7 +111,11 @@ Start with [the homepage](public/landing.html) or [the browser client](public/ap
 npm ci --ignore-scripts
 npm run vendor:check
 npm test
+npx playwright install --only-shell chromium
+npm run test:browser
 ```
+
+The browser tests open the app in Chromium tabs against a local HTTP fixture with synthetic accounts and streaming events. They run in CI alongside the Node tests.
 
 ## Related repositories
 

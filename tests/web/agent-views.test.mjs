@@ -41,13 +41,13 @@ function fixture(t, hash = "#agents") {
   async function api(path, method = "GET", body, type, actor) {
     calls.push({path, actor});
     if (method === "GET") {
-      if (path === "/me") return { ...me, agent_id: actor || me.agent_id };
+      if (path === "/me") return actor === "personal" ? state.person : { ...me, agent_id: actor || me.agent_id };
       if (path === "/v1/identity/agents") return { agents };
       if (path === "/v1/services") return { services };
       if (path === "/mcp/config") return { enabled: true, server_url: "https://hive.test/mcp", scopes: {} };
       if (path === "/auth/connections") return { connections };
       if (path.startsWith("/bot/")) return { configured: false, state: "configure" };
-      if (path.startsWith("/conversations?")) return { conversations };
+      if (path.startsWith("/conversations?")) return state.readActivity?.() ?? { conversations };
     }
     writes.push({ path, method, body, actor });
     if (path === "/v1/services" && method === "POST") {
@@ -137,6 +137,34 @@ test("Existing identities keep separate setup, management and activity without a
   assert.ok(calls.filter(call => call.path.startsWith("/bot/")).every(call => call.actor === "b"));
   assert.equal(state.me.agent_id, "a");
   assert.equal(writes.length, 0);
+});
+
+test("A task event during a Dashboard reload refreshes the replacement view and keeps its filter", async t => {
+  const { $, load, taskView, state, conversations, writes, click } = fixture(t);
+  state.person = { ...state.me, agent_id: "person" };
+  conversations.push({ id: "job", recipient_id: "b", initiator_id: "external", job_status: "pending" });
+  await load();
+  const view = taskView();
+  const pending = () => $("agent-content").querySelector(".agent-metrics button");
+  await click(pending());
+  const captured = Promise.withResolvers(), release = Promise.withResolvers();
+  state.readActivity = async () => {
+    delete state.readActivity;
+    const snapshot = structuredClone(conversations);
+    captured.resolve();
+    await release.promise;
+    return { conversations: snapshot };
+  };
+  const reload = load();
+  await captured.promise;
+  conversations[0].job_status = "accepted";
+  const update = view.load();
+  release.resolve();
+  await Promise.all([reload, update]);
+  assert.equal(pending().getAttribute("aria-pressed"), "true");
+  assert.equal(pending().querySelector("strong").textContent, "0");
+  assert.match($("agent-content").textContent, /No results for this filter/);
+  assert.deepEqual(writes, []);
 });
 
 test("Unowned links, inactive agents and cross-agent service IDs never fall back to another identity", async t => {

@@ -41,7 +41,7 @@ export async function* readEvents(body) {
   }
 }
 
-export function startLiveUpdates({ onEvent, onStatus, onExpired, actor }) {
+export function startLiveUpdates({ onEvent, onStatus, onExpired, onUnavailable, actor, owned = false }) {
   const controller = new AbortController();
   let cursor = null;
   const pause = (ms) => new Promise(resolve => {
@@ -55,18 +55,23 @@ export function startLiveUpdates({ onEvent, onStatus, onExpired, actor }) {
     while (!controller.signal.aborted) {
       onStatus(failures ? "Reconnecting…" : "Connecting…");
       try {
-        const suffix = cursor === null ? "" : "?after=" + encodeURIComponent(cursor);
+        const params = new URLSearchParams();
+        if (owned) params.set("owned", "true");
+        if (cursor !== null) params.set("after", cursor);
+        const suffix = params.size ? "?" + params : "";
         const response = await fetch("/api/conversations/events" + suffix, {
-          credentials: "same-origin",
+          credentials: "same-origin", cache: "no-store", redirect: "error",
           headers: { "X-Hivelane-Client": "browser", Accept: "text/event-stream", ...(actor && {"X-Hivelane-Actor": actor}) },
           signal: controller.signal,
         });
+        if (controller.signal.aborted) return;
         if (response.status === 401 || response.status === 403) { onExpired(); return; }
         if (!response.ok || !response.headers.get("content-type")?.includes("text/event-stream")) throw new Error("Event stream unavailable");
         for await (const event of readEvents(response.body)) {
           if (controller.signal.aborted) return;
           if (event.type === "session-ended") { onExpired(); return; }
           await onEvent(event.type, JSON.parse(event.data));
+          if (controller.signal.aborted) return;
           if (event.id !== null && /^\d+$/.test(event.id)) cursor = event.id;
           failures = 0;
           onStatus("Live updates");
@@ -76,6 +81,7 @@ export function startLiveUpdates({ onEvent, onStatus, onExpired, actor }) {
         if (controller.signal.aborted) return;
         failures += 1;
         onStatus(navigator.onLine ? "Reconnecting…" : "Offline · reconnecting…");
+        if (failures === 1) await onUnavailable?.();
         await pause(Math.min(30000, 1000 * 2 ** Math.min(failures - 1, 5)) + Math.random() * 300);
       }
     }
