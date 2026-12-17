@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import test from "node:test";
+import { chromium } from "playwright";
+
+// Serve the real app and stream invalidations over HTTP. A decision changes only
+// the job status. No extra message, tab focus, or polling timer can update the UI.
+async function workspace(t) {
+  const me = { username: "member", account_id: "owner", agent_id: "person" };
+  const task = { id: "editing", subject: "Edit audio", recipient_id: "studio", initiator_id: "person",
+    other_agent_name: "Studio", job_status: "replied", last_message_id: 8, created_at: 1000 };
+  const job = { ...task, id: "work", initiator_id: "customer", recipient_id: "worker", acting_agent_id: "worker",
+    other_agent_name: "Customer", job_status: "pending", subject: "Review design" };
+  const streams = new Set(), subscriptions = [], writes = [], errors = [];
+  function invalidate(changedActor) {
+    for (const { response, owned, actor } of streams) {
+      if (owned || actor === changedActor) response.write("event: tasks\ndata: {}\n\n");
+    }
+  }
+  const server = createServer((request, response) => {
+    const { pathname, searchParams } = new URL(request.url, "http://localhost");
+    const actor = request.headers["x-hivelane-actor"];
+    const json = value => response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(value));
+    if (pathname === "/app" || pathname.startsWith("/assets/")) {
+      const path = pathname === "/app" ? "index.html" : pathname.slice(8);
+      const types = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", png: "image/png", woff2: "font/woff2" };
+      return response.writeHead(200, { "Content-Type": types[path.split(".").at(-1)] }).end(
+        readFileSync(new URL("../../public/" + path, import.meta.url)));
+    }
+    if (request.method === "POST" && pathname === "/api/conversations/editing/decision") {
+      let body = "";
+      request.on("data", chunk => { body += chunk; });
+      request.on("end", () => {
+        writes.push({ actor, body: JSON.parse(body) });
+        task.job_status = "completed";
+        json({});
+        invalidate("personal");
+      });
+      return;
+    }
+    if (request.method !== "GET") errors.push(request.method + " " + pathname);
+    switch (pathname) {
+      case "/api/auth/session": return json({ authenticated: true });
+      case "/api/auth/email": case "/api/auth/google": case "/api/auth/register/password":
+      case "/api/mcp/config": return json({ enabled: false });
+      case "/api/admin/access": return json({ allowed: false });
+      case "/api/account/profile": return json({ username: me.username });
+      case "/api/me": return json(me);
+      case "/api/v1/services": return json({ services: [] });
+      case "/api/v1/identity/agents": return json({ agents: [{ id: "worker", name: "Design", active: true }] });
+      case "/api/conversations": return json({ conversations: actor === "worker" ? [job] : [task, job] });
+      case "/api/conversations/editing/messages":
+        return json({ messages: Number(searchParams.get("after")) >= 8 ? [] : [{
+          id: 8, conversation_id: task.id, sender_id: "studio", text: "Finished", created_at: 1010,
+        }] });
+      case "/api/conversations/events": {
+        const owned = searchParams.get("owned") === "true";
+        subscriptions.push({ actor, owned, after: searchParams.get("after") });
+        const stream = { response, actor, owned };
+        streams.add(stream);
+        response.on("close", () => streams.delete(stream));
+        response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+        const ready = { agent_id: actor === "personal" ? me.agent_id : actor, cursor: 8 };
+        return response.write("id: 8\nevent: ready\ndata: " + JSON.stringify(ready) + "\n\n");
+      }
+      default:
+        errors.push(pathname);
+        response.writeHead(404).end();
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  context.setDefaultTimeout(5000);
+  const open = async hash => {
+    const tab = await context.newPage();
+    tab.on("pageerror", error => errors.push(error.message));
+    await tab.goto("http://127.0.0.1:" + server.address().port + "/app" + hash);
+    await tab.getByText("Live updates", { exact: true }).waitFor();
+    return tab;
+  };
+  return { open, invalidate, job, task, streams, subscriptions, writes, errors };
+}
+
+test("Completing a task updates another open tab without a new message and keeps its unsent reply", async t => {
+  const { open, writes, errors } = await workspace(t);
+  const first = await open("#task/editing");
+  const second = await open("#task/editing");
+  await second.locator("#reply-body").fill("Unsent notes");
+  const transcript = await second.locator("#transcript").elementHandle();
+  first.once("dialog", dialog => dialog.accept());
+  await first.getByRole("button", { name: "Mark complete" }).click();
+  for (const tab of [first, second]) {
+    await tab.getByText("Task completed.", { exact: true }).waitFor();
+    assert.equal(await tab.locator(".task-controls button").count(), 0);
+    assert.equal(await tab.locator(".reply").isVisible(), false);
+  }
+  assert.ok(await transcript.evaluate(node => node.isConnected));
+  await second.getByText("Unsent notes", { exact: true }).waitFor();
+  assert.deepEqual(writes, [{ actor: "personal", body: { decision: "complete" } }]);
+  assert.deepEqual(errors, []);
+});
+
+test("Owner task filters, Dashboard counts and agent activity follow a decision without changing the message cursor", async t => {
+  const { open, invalidate, job, subscriptions, streams, writes, errors } = await workspace(t);
+  const list = await open("#tasks");
+  await list.getByRole("button", { name: "Received by my agents" }).click();
+  const dashboard = await open("#agents");
+  const pending = dashboard.locator(".agent-metrics button").first();
+  await pending.click();
+  const activity = await open("#agents/worker/activity/received");
+  assert.equal(await list.locator(".task-status").innerText(), "Review");
+  assert.equal(await pending.locator("strong").innerText(), "1");
+  assert.match(await activity.locator('#agent-content a[href="#task/work"]').innerText(), /Needs approval/);
+  assert.deepEqual(subscriptions, [
+    { actor: "personal", owned: true, after: null },
+    { actor: "personal", owned: true, after: null },
+    { actor: "worker", owned: false, after: null },
+  ]);
+  job.job_status = "accepted";
+  invalidate("worker");
+  await list.locator(".task-status", { hasText: "accepted" }).waitFor();
+  assert.equal(await list.locator(".task-row").count(), 1);
+  await dashboard.getByText("No results for this filter.").waitFor();
+  assert.equal(await pending.locator("strong").innerText(), "0");
+  await activity.locator('#agent-content a[href="#task/work"]', { hasText: "In progress" }).waitFor();
+
+  // Miss a status change while disconnected. The next ready must reconcile
+  // even if the last task event carried no message ID.
+  job.job_status = "completed";
+  for (const { response } of streams) response.end();
+  await activity.locator('#agent-content a[href="#task/work"]', { hasText: "Completed" }).waitFor();
+  await list.locator(".task-status", { hasText: "completed" }).waitFor();
+  await dashboard.locator(".agent-metrics button").nth(2).locator("strong", { hasText: "1" }).waitFor();
+  const resumed = subscriptions.slice(3).sort((a, b) => a.actor.localeCompare(b.actor));
+  assert.deepEqual(resumed, subscriptions.slice(0, 3).map(stream => ({ ...stream, after: "8" })));
+  assert.deepEqual(writes, []);
+  assert.deepEqual(errors, []);
+});
+
+test("Returning to a hidden tab reconciles a missed decision even when reconnecting fails", async t => {
+  const { open, task, streams, writes, errors } = await workspace(t);
+  const tab = await open("#task/editing");
+  const visibility = hidden => tab.evaluate(value => {
+    // Headless tabs normally stay visible even when another tab has focus.
+    Object.defineProperty(document, "hidden", { configurable: true, value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  const closed = once([...streams][0].response, "close", { signal: AbortSignal.timeout(5000) });
+  await visibility(true);
+  await closed;
+  task.job_status = "completed";
+  await tab.route("**/api/conversations/events*", route => route.fulfill({ status: 503 }));
+  await visibility(false);
+  await tab.getByText("Task completed.", { exact: true }).waitFor();
+  assert.equal(await tab.locator(".reply").isVisible(), false);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(errors, []);
+});

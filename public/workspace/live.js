@@ -23,7 +23,7 @@ export async function mountLive(me, controls) {
   if (me.must_change_password) return location.replace("/app");
   const agentId = me.agent_id;
   const richText = createRichTextRenderer(window);
-  let workspace, match, stopStream, activeThread, directoryQuery = "";
+  let workspace, match, stopStream, taskView, directoryQuery = "";
   let version = 0, inboxVersion = 0, sending = false;
   // Only restore input typed while the root session check was in flight.
   let opening = "";
@@ -104,7 +104,7 @@ export async function mountLive(me, controls) {
     match = workspace = null;
     ++version;
     ++inboxVersion;
-    activeThread = null;
+    taskView = null;
     stopStream?.();
     document.body.replaceChildren(el("main", "notice", title("Your session changed", "Reload to use your current account."),
       link("/sign-in", "primary", "Continue to sign in")));
@@ -342,16 +342,17 @@ export async function mountLive(me, controls) {
       const item = button(label, "", () => {
         for (const entry of filters.children) entry.setAttribute("aria-pressed", String(entry === item));
         window.history.replaceState(null, "", key === "all" ? "#tasks" : "#tasks/" + key);
-        render(key);
+        selected = key;
+        render();
       });
       item.setAttribute("aria-pressed", String(key === selected));
       filters.append(item);
     }
-    function render(key) {
+    function render() {
       rows.replaceChildren();
       for (const thread of workspace.threads) {
         const kind = thread.incoming ? "received" : thread.personal ? "me" : "sent";
-        if (key !== "all" && kind !== key) continue;
+        if (selected !== "all" && kind !== selected) continue;
         const meta = (thread.incoming ? thread.provider + " → " + thread.sender : thread.sender + " → " + thread.provider)
           + " · " + stamp(thread.updatedAt || thread.createdAt);
         rows.append(link(path("task", thread.id), "task-row", el("span", "avatar", icon(thread.personal ? "user" : "agent")),
@@ -359,13 +360,20 @@ export async function mountLive(me, controls) {
           el("span", "task-status", thread.jobStatus === "pending" && thread.incoming ? "Review" : thread.jobStatus || thread.status), icon("next")));
       }
       if (!rows.childElementCount) {
-        const withAgent = ["sent","received"].includes(key);
+        const withAgent = ["sent","received"].includes(selected);
         rows.append(el("div", "empty", el("p", "", withAgent ? "No agent tasks here yet." : "Choose a specialist to start a conversation."),
           withAgent ? link("#agents", "secondary", "Open dashboard") : el("div", "actions", newChat(), browse())));
       }
     }
-    render(selected);
+    render();
     area.append(filters, rows);
+    if (agentId) taskView = {
+      actor: "personal", id: agentId, owned: true,
+      async load() {
+        await refreshInbox();
+        if (area.isConnected) render();
+      },
+    };
     return area;
   }
 
@@ -455,8 +463,13 @@ export async function mountLive(me, controls) {
       const job = data.jobStatus;
       form.hidden = data.retired || !data.personal || ["pending","declined","completed"].includes(job);
       actions.replaceChildren();
-      if (form.hidden) actions.append(note);
-      else form.querySelector(".compose-foot").insertBefore(note, send);
+      if (form.hidden) {
+        actions.append(note);
+        if (input.value || file.files.length) {
+          actions.append(el("div", "unsent-reply", el("strong", "", "Unsent reply"),
+            el("p", "", input.value), file.files[0]?.name));
+        }
+      } else form.querySelector(".compose-foot").insertBefore(note, send);
       if (data.retired) {
         actions.prepend(el("p", "", "An agent has been removed. Its conversation is read-only."));
         return;
@@ -473,7 +486,7 @@ export async function mountLive(me, controls) {
           deciding = item.disabled = true;
           try {
             await decide(agentId, id, decision);
-            if (area.isConnected) await route();
+            if (area.isConnected) await load(true);
           } catch (error) { note.textContent = errorText(error); }
           finally { deciding = item.disabled = false; }
         });
@@ -484,10 +497,12 @@ export async function mountLive(me, controls) {
       if (job === "replied" && !data.incoming) act("Mark complete", "complete");
     }
     let turn = 0;
-    let lastId, lastStatus;
+    let lastId, lastStatus, lastRetired;
     function draw(data, force) {
-      if (data.jobStatus !== lastStatus || force) renderControls(data);
+      if (data.jobStatus !== lastStatus || data.retired !== lastRetired || force) renderControls(data);
       lastStatus = data.jobStatus;
+      lastRetired = data.retired;
+      if (!data.messages) return;
       const move = force || log.scrollHeight - log.clientHeight - log.scrollTop < 80;
       const row = workspace.threads.find(t => t.id === id);
       if (row && data.updatedAt) {
@@ -501,19 +516,24 @@ export async function mountLive(me, controls) {
       }
       if (move) requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
     }
-    async function load(force = false) {
+    async function load(force = false, statusOnly = false) {
       const current = ++turn;
       refresh.disabled = true;
       try {
         await refreshInbox();
-        const data = await getThread(agentId, id);
+        if (current !== turn || !area.isConnected) return;
+        // A decision can change the controls without changing the transcript.
+        const row = statusOnly && workspace.threads.find(t => t.id === id);
+        const data = row && row.lastMessageId === lastId ? row : await getThread(agentId, id);
         if (current === turn && area.isConnected) {
           draw(data, force);
           await updateReceipts();
           if (force) note.textContent = "";
         }
       } catch (error) {
-        if (area.isConnected) note.textContent = errorText(error);
+        if (current !== turn || !area.isConnected) return;
+        if (!force) throw error;
+        note.textContent = errorText(error);
       } finally {
         if (current === turn) refresh.disabled = false;
       }
@@ -522,7 +542,7 @@ export async function mountLive(me, controls) {
     form.onsubmit = async event => {
       event.preventDefault();
       const body = input.value.trim();
-      if ((!body && !file.files.length) || !form.isConnected) return;
+      if ((!body && !file.files.length) || !form.isConnected || form.hidden) return;
       if (sending) { note.textContent = "Wait for your previous message to send."; return; }
       sending = attach.disabled = remove.disabled = send.disabled = input.readOnly = true;
       note.textContent = "Sending…";
@@ -540,20 +560,37 @@ export async function mountLive(me, controls) {
         input.oninput();
       }
     };
-    return { area, load, retired:initial.retired, actor:initial.actor, id:initial.agentId, updateReceipts, start: () => draw(initial, true) };
+    return { area, load: type => load(false, type === "tasks"), retired:initial.retired, actor:initial.actor,
+      id:initial.agentId, updateReceipts, start: () => draw(initial, true) };
   }
 
-  function watch() {
-    if (stopStream || !activeThread || activeThread.retired || document.hidden) return;
-    const current = activeThread;
+  function watch(resuming = false) {
+    if (stopStream || !taskView || taskView.retired || document.hidden) return;
+    const current = taskView;
     stopStream = startLiveUpdates({
-      actor: current.actor, onExpired: changed,
-      onStatus(text) { if (current === activeThread) stream.textContent = text; },
+      actor: current.actor, owned: current.owned, onExpired: changed,
+      onStatus(text) { if (current === taskView) stream.textContent = text; },
+      async onUnavailable() {
+        // One read on return if the stream is down. Never poll the whole inbox.
+        if (!resuming || current !== taskView) return;
+        resuming = false;
+        try { await current.load(); }
+        catch (error) { if (current === taskView) errorText(error); }
+      },
       async onEvent(type, data) {
-        if (current !== activeThread) return;
-        if (type === "heartbeat") return current.updateReceipts();
+        if (current !== taskView) return;
+        if (type === "heartbeat") return current.updateReceipts?.();
         if (type === "ready" && data.agent_id !== current.id) { changed(); return; }
-        await current.load();
+        resuming = false;
+        // Tasks carry no message cursor. Reconcile at every connection boundary
+        // too, including when this tab returns from the background.
+        if (!["ready", "messages", "tasks"].includes(type)) return;
+        try { await current.load(type); }
+        catch (error) {
+          if (current !== taskView) return;
+          if (error.status === 401 || error.code === "AGENT_CHANGED") return changed();
+          throw error; // Retry through the stream's bounded reconnect backoff.
+        }
       },
     });
   }
@@ -562,7 +599,7 @@ export async function mountLive(me, controls) {
     stopStream = null;
     stream.textContent = "";
   }
-  document.addEventListener("visibilitychange", () => document.hidden ? pause() : watch());
+  document.addEventListener("visibilitychange", () => document.hidden ? pause() : watch(true));
   window.addEventListener("pagehide", pause);
   const dirty = () => view.querySelector('.profile-editor[data-dirty="true"]');
   window.addEventListener("beforeunload", event => {
@@ -579,7 +616,7 @@ export async function mountLive(me, controls) {
   async function route() {
     if (!view.isConnected) return;
     const current = ++version;
-    activeThread = null;
+    taskView = null;
     pause();
     const [section, key, extra] = (location.hash.slice(1) || "chat").split("/");
     const group = section === "task" ? "tasks" : section === "service" ? "specialists" :
@@ -614,13 +651,21 @@ export async function mountLive(me, controls) {
         managed.hidden = false;
         managed.scrollTop = 0;
         panel.focus({ preventScroll: true });
+        if (section === "agents") {
+          taskView = controls.agentTasks?.();
+          watch();
+        }
         return;
       }
       if (!workspace || ["tasks", "task"].includes(section)) await refreshInbox();
       if (current !== version) return;
       renderRecent();
       if (section === "chat" && !key) return chat();
-      if (section === "tasks" && [undefined,"me","sent","received"].includes(key)) return show("My tasks", tasks(key));
+      if (section === "tasks" && [undefined,"me","sent","received"].includes(key)) {
+        show("My tasks", tasks(key));
+        watch();
+        return;
+      }
       if (section === "specialists" && !key) {
         match = null;
         const listing = await directory();
@@ -636,7 +681,7 @@ export async function mountLive(me, controls) {
         if (!agentId) return show("My tasks", tasks());
         const thread = await conversation(decodeURIComponent(key));
         if (current !== version) return;
-        activeThread = thread;
+        taskView = thread;
         show("My tasks", thread.area);
         thread.start();
         watch();

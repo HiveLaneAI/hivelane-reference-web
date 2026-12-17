@@ -45,6 +45,8 @@ function app(t) {
     if (path === "/account/contacts") return state.groups;
     if (path === "/account/profile") return state.profile;
     if (path === "/account/network") return state.network;
+    if (path === "/account/network/members/casey") return { ...friend, bio: state.bio, services: state.services };
+    if (path === "/account/network/members/casey/friends") return { friends: state.friends || [] };
     if (path === "/account/network/members/devon/friends") {
       if (state.friends == null) throw Object.assign(new Error("Unavailable"), { status: 404 });
       return { friends: state.friends };
@@ -207,6 +209,39 @@ test("A late friends response cannot replace the page after a route change", asy
   const { $, community } = app(t);
   await community.loadContacts(() => false);
   assert.equal($("contacts-list").textContent, "");
+});
+
+test("Reopening a friend's profile and network reflects edits and withdrawn access", async t => {
+  const { $, state, go, writes } = app(t);
+  const path = "#network/member/casey";
+  state.bio = "Podcast editor";
+  state.services = state.services.filter(service => service.agent_id === "worker");
+  state.friends = [suggested];
+  await go("#network/friends");
+  assert.equal($("contacts-list").querySelector("a").hash, path);
+  await go(path);
+  const member = $("network-member");
+  assert.match(member.textContent, /Podcast editor/);
+  assert.match(member.textContent, /Audio/);
+  assert.ok(member.querySelector('a[href="#network/member/devon"]'));
+  await go("#network/workers");
+  assert.equal($("network-workers").textContent, "Audio");
+
+  state.bio = "Trailer mixer";
+  await go(path);
+  assert.match(member.textContent, /Trailer mixer/);
+  assert.doesNotMatch(member.textContent, /Podcast editor/);
+  state.bio = "";
+  state.friends = [];
+  state.services = [];
+  state.network.workers = {};
+  await go("#network/workers");
+  assert.equal($("network-workers").querySelectorAll("a").length, 0);
+  await go(path);
+  assert.match(member.textContent, /No introduction yet/);
+  assert.match(member.textContent, /No published Workers/);
+  assert.doesNotMatch(member.textContent, /Trailer mixer|Audio|Devon/);
+  assert.deepEqual(writes(), []);
 });
 
 test("Member pages use the authorized friends response only and discard it if visibility changes", async t => {

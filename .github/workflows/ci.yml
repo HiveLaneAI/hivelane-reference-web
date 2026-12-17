@@ -13,3 +13,5 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run vendor:check
       - run: npm test
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:browser

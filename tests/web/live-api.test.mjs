@@ -300,3 +300,28 @@ test("Requesters can close open work and cannot approve it for the worker", asyn
   await decide("mine","thread","cancel");
   assert.deepEqual(state.posts.map(p=>p.body),[{decision:"cancel"}]);
 });
+
+test("A late inbox response cannot reopen a completed task in the action cache", async t => {
+  const state = session(t, { threads: [{ ...conversation, job_status: "replied" }], messages: [message(1)] });
+  await loadWorkspace(state.me);
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  const existing = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const response = await existing(url, options);
+    if (url.startsWith("/api/conversations?") && !started.requested) {
+      started.requested = true;
+      started.resolve();
+      await release.promise;
+    }
+    return response;
+  });
+  const delayed = loadWorkspace(state.me);
+  await started.promise;
+  state.threads[0].job_status = "completed";
+  await loadWorkspace(state.me);
+  release.resolve();
+  await delayed;
+  assert.equal((await getThread("mine", "thread")).jobStatus, "completed");
+  await assert.rejects(reply("mine", "thread", "One more thing"), /not open/);
+  assert.deepEqual(state.posts, []);
+});

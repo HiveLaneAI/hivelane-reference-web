@@ -79,13 +79,13 @@ function thread(scope, row) {
   };
 }
 
-async function conversations(scope) {
+async function conversations(scope, identities = scope) {
   const rows = new Map();
   for (let offset = 0; ; offset += 100) {
     const { conversations } = await api(`/conversations?owned=true&limit=100&offset=${offset}`);
     check(scope);
     const previous = rows.size;
-    for (const row of conversations) rows.set(row.id, thread(scope, row));
+    for (const row of conversations) rows.set(row.id, thread(identities, row));
     if (conversations.length < 100) return rows;
     if (rows.size === previous) throw new Error("Could not load more conversations.");
   }
@@ -99,13 +99,15 @@ export async function loadWorkspace(me) {
     };
   }
   const scope = workspace;
+  const refresh = scope.refresh = Symbol();
   const { agents } = await request("/v1/identity/agents");
   check(scope);
-  scope.names = new Map(agents.map(agent => [agent.id, agent.name]));
-  scope.owned = new Set([scope.agentId, ...scope.names.keys()]);
-  const rows = scope.agentId ? await conversations(scope) : new Map();
+  const names = new Map(agents.map(agent => [agent.id, agent.name]));
+  const owned = new Set([scope.agentId, ...names.keys()]);
+  const rows = scope.agentId ? await conversations(scope, { ...scope, names, owned }) : new Map();
   await verify(scope);
-  scope.threads = rows;
+  // A slower read from before a decision must not restore an obsolete action.
+  if (scope.refresh === refresh) Object.assign(scope, { names, owned, threads: rows });
   return {
     agents: agents.filter(agent => agent.active).map(({ id, name }) => ({ id, name })),
     activeAgentId: scope.agentId, threads: [...rows.values()],
@@ -190,9 +192,10 @@ export async function sendRequest(agentId, serviceId, body, reviewed) {
 
 async function findThread(scope, id) {
   if (!scope.threads.has(id)) {
+    const refresh = scope.refresh;
     const rows = await conversations(scope);
     await verify(scope);
-    scope.threads = rows;
+    if (scope.refresh === refresh) scope.threads = rows;
   }
   const entry = scope.threads.get(id);
   if (!entry) throw Object.assign(new Error("Conversation not found."), { status: 404 });
