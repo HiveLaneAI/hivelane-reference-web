@@ -335,3 +335,158 @@ test("Disconnect and Remove require exact typed confirmation and act only on the
   assert.equal(window.location.hash, "#agents");
   assert.doesNotMatch($("agent-content").textContent, /Studio/);
 });
+
+function eventAgent(agents, services) {
+  services.push({ id: "design", name: "Review design", agent_id: "b", active: true });
+  Object.assign(agents[1], {
+    roles: ["requester", "worker"], worker_verified: true, requester_verified: false,
+    delivery_channels: {
+      requester: { mode: "none", state: "configure", active_task_subscriptions: 2 },
+      worker: { mode: "events", state: "verified" },
+    },
+  });
+  return agents[1].delivery_channels;
+}
+
+test("Task subscriptions cover selected replies while job delivery has its own verification", async t => {
+  const { $, agents, services, load, window, writes } = fixture(t);
+  const channels = eventAgent(agents, services);
+  const panel = $("agent-content");
+  await load();
+  const lines = panel.querySelectorAll(".agent-card:last-child .agent-line");
+  assert.match(lines[0].textContent, /2 tasks/);
+  assert.doesNotMatch(lines[0].textContent, /Ready/);
+  assert.match(lines[1].textContent, /MCP Events.*Ready/);
+  window.location.hash = "#agents/b";
+  await load();
+  assert.match(panel.querySelector(".agent-role").textContent, /2 tasks/);
+  assert.ok(panel.querySelector('a[href="#tasks/sent"]'));
+  window.location.hash = "#agents/b/connection";
+  await load();
+  const find = href => panel.querySelector('a[href="' + href + '"]');
+  assert.match(find("#settings/connection/b").textContent, /2 tasks.*Routine/);
+  assert.match(find("#settings/worker/routine/b").textContent, /MCP Events.*Verified/);
+  assert.ok(find("#tasks/sent"));
+  assert.equal($("refresh-agents").hidden, false);
+
+  channels.requester = { mode: "webhook", state: "verified", active_task_subscriptions: 1 };
+  agents[1].requester_verified = true;
+  await load();
+  assert.match(find("#settings/connection/b").textContent, /1 task\b.*Routine.*Verified/);
+  window.location.hash = "#settings/connection/b";
+  await load();
+  assert.match(panel.textContent, /1 task\b/);
+  assert.match(panel.textContent, /MCP Events/);
+  assert.equal($("reply-settings").hidden, false);
+  assert.deepEqual(writes, []);
+});
+
+test("Expired and unverified event subscriptions keep the worker form private until unsubscribe", async t => {
+  const { $, agents, services, load, window, writes, calls, click } = fixture(t);
+  const { worker } = eventAgent(agents, services);
+  const panel = $("agent-content");
+  agents[1].worker_verified = false;
+  for (const [state, label] of Object.entries({
+    pending: "Verifying", accepted: "Awaiting reply", timed_out: "Timed out", failed: "Failed", expired: "Expired",
+  })) {
+    worker.state = state;
+    await load();
+    const line = panel.querySelector(".agent-card:last-child .agent-line:last-of-type");
+    assert.match(line.textContent, new RegExp("MCP Events.*" + label));
+    assert.equal(line.hash, "#settings/worker/routine/b");
+  }
+  window.location.hash = "#settings/worker/routine/b";
+  await load();
+  assert.equal($("worker-delivery").hidden, true);
+  assert.equal($("worker-delivery").childElementCount, 0);
+  assert.ok(panel.querySelector('a[href="#tasks/received"]'));
+  assert.match(panel.textContent, /Expired/);
+  assert.match(panel.textContent, /renew/i);
+  assert.match(panel.textContent, /unsubscribe/i);
+  assert.doesNotMatch(panel.textContent, /webhook URL|Routine|key|secret/i);
+  assert.equal($("refresh-agents").hidden, false);
+
+  worker.state = "accepted";
+  await click($("refresh-agents"));
+  assert.match(panel.textContent, /Awaiting reply/);
+  assert.doesNotMatch(panel.textContent, /Verified/);
+  worker.state = "verified";
+  agents[1].worker_verified = true;
+  await click($("refresh-agents"));
+  assert.match(panel.textContent, /Verified/);
+  assert.equal(calls.some(c => c.path.startsWith("/bot/")), false);
+  worker.mode = "none";
+  worker.state = "configure";
+  agents[1].worker_verified = false;
+  await click($("refresh-agents"));
+  assert.equal($("worker-delivery").hidden, false);
+  assert.ok(calls.some(c => c.path.startsWith("/bot/webhook")));
+  assert.deepEqual(writes, []);
+});
+
+test("A paused job channel leaves replies independent and unavailable delivery links to My tasks", async t => {
+  const { $, agents, services, load, window } = fixture(t);
+  const channels = eventAgent(agents, services);
+  agents[1].paused = true;
+  channels.requester = { mode: "none", state: "delivery_disabled", active_task_subscriptions: 0 };
+  await load();
+  const lines = $("agent-content").querySelectorAll(".agent-card:last-child .agent-line");
+  assert.match(lines[0].textContent, /Unavailable/);
+  assert.match(lines[1].textContent, /Paused/);
+  window.location.hash = "#agents/b";
+  await load();
+  assert.ok($("agent-content").querySelector('a[href="#tasks/sent"]'));
+  assert.match($("agent-content").textContent, /paused/);
+  agents[1].worker_verified = false;
+  channels.worker = { mode: "none", state: "configure" };
+  window.location.hash = "#agents/b/connection";
+  await load();
+  const panel = $("agent-content");
+  assert.ok(panel.querySelector('a[href="#tasks/received"]'));
+  assert.ok(panel.querySelector('a[href="#tasks/sent"]'));
+  assert.match(panel.textContent, /My tasks/);
+});
+
+test("Pending identity confirmation, disabled delivery and missing setup each direct the user to the next step", async t => {
+  const { $, agents, services, load, window, calls, writes } = fixture(t, "#agents/b/connection");
+  const channels = eventAgent(agents, services);
+  channels.requester = { mode: "webhook", state: "verified", active_task_subscriptions: 0 };
+  channels.worker = { mode: "none", state: "delivery_disabled" };
+  agents[1].worker_verified = false;
+  const panel = $("agent-content");
+  await load();
+  assert.match(panel.querySelector('a[href="#settings/connection/b"]').textContent, /Awaiting identity/);
+  window.location.hash = "#settings/worker/routine/b";
+  await load();
+  assert.equal($("worker-delivery").hidden, true);
+  assert.ok(panel.querySelector('a[href="#tasks/received"]'));
+  assert.equal(calls.some(c => c.path.startsWith("/bot/")), false);
+  channels.requester = { mode: "none", state: "configure", active_task_subscriptions: 0 };
+  window.location.hash = "#agents/b";
+  await load();
+  assert.match(panel.textContent, /Set up a reply Routine/);
+  assert.doesNotMatch(panel.textContent, /Verify job delivery/);
+  assert.deepEqual(writes, []);
+});
+
+test("Task changes reconcile subscription counts on Dashboard and Overview without losing selected filters", async t => {
+  const { $, agents, services, load, window, taskView, click, state } = fixture(t);
+  state.person = { ...state.me, agent_id: "person" };
+  eventAgent(agents, services);
+  const panel = $("agent-content");
+  await load();
+  await click(panel.querySelector(".agent-metrics button"));
+  const view = taskView();
+  agents[1] = structuredClone(agents[1]);
+  agents[1].delivery_channels.requester.active_task_subscriptions = 1;
+  await view.load("tasks");
+  assert.equal(panel.querySelector(".agent-card:last-child .agent-line small").textContent, "MCP Events · 1 task");
+  assert.equal(panel.querySelector(".agent-metrics button").getAttribute("aria-pressed"), "true");
+  window.location.hash = "#agents/b";
+  await load();
+  agents[1] = structuredClone(agents[1]);
+  agents[1].delivery_channels.requester.active_task_subscriptions = 0;
+  await taskView().load("tasks");
+  assert.doesNotMatch(panel.textContent, /1 task/);
+  assert.ok(panel.querySelector('a[href="#tasks/sent"]'));
+});
