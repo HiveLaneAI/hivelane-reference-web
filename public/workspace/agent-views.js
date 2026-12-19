@@ -1,4 +1,4 @@
-import { connectionGuidance, purposeNames, replySetupAgent, workerRoute } from "../agent-setup.js";
+import { connectionGuidance, deliveryInfo, purposeNames, replySetupAgent, workerRoute } from "../agent-setup.js";
 import { createDeliverySettings } from "../delivery-settings.js";
 import { createServiceEditor } from "./agent-services.js";
 
@@ -9,14 +9,6 @@ const tabs = {
 const statuses = {
   pending: "Needs approval", accepted: "In progress", replied: "Replied", completed: "Completed", declined: "Declined",
 };
-
-function status(agent, worker) {
-  if (!agent.connected) return "Disconnected";
-  if (worker && agent.paused) return "Paused";
-  const role = worker ? "worker" : "requester";
-  if (agent[role + "_verified"]) return worker && !agent.services.some(item => item.active) ? "No live services" : "Ready";
-  return agent.roles?.includes(role) ? "Check delivery" : "Off";
-}
 
 function target(agent, worker) {
   return worker ? "#settings/worker/routine/" + encodeURIComponent(agent.id)
@@ -200,22 +192,30 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
         await context.opening;
         if (!current(context) || !context.renderActivity || context.agent?.id !== agentId) return;
         const request = ++turn;
-        const rows = await activity(context);
+        // A completed task can end its subscription without another reply.
+        const [rows, identities] = await Promise.all([activity(context),
+          context.tracked.length ? api("/v1/identity/agents") : null]);
         if (request !== turn || !current(context)) return;
         const account = await api("/me", "GET", undefined, "json", "personal");
         if (request !== turn || !current(context)) return;
         if (account.must_change_password || account.account_id !== context.owner.account_id || account.agent_id !== state.person.agent_id) {
           throw Object.assign(new Error("Your session changed."), { code: "AGENT_CHANGED" });
         }
+        for (const agent of context.tracked) {
+          const updated = identities.agents.find(item => item.id === agent.id && item.active);
+          if (!updated) return load();
+          Object.assign(agent, updated);
+        }
         context.renderActivity(rows);
       },
     };
   }
 
-  function showActivity(context, rows, render) {
+  function showActivity(context, rows, render, agents = []) {
     let snapshot;
+    context.tracked = agents.filter(agent => agent.delivery_channels);
     context.renderActivity = items => {
-      const next = JSON.stringify(items);
+      const next = JSON.stringify([items, context.tracked]);
       if (snapshot === next) return;
       snapshot = next;
       panel.replaceChildren();
@@ -310,9 +310,14 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
       heading.prepend(avatar);
       const card = section("card agent-card", heading);
       for (const worker of [false, true]) {
-        const mode = status(agent, worker);
-        const line = link("", worker ? path + "/services" : mode === "Ready" ? path + "/activity/sent" : path, "agent-line");
-        line.append(node("span", worker ? "Take on jobs" : "Find help"), badge(mode));
+        const info = deliveryInfo(agent, worker);
+        const destination = info.events && !info.verified ? target(agent, true)
+          : worker ? path + "/services" : info.verified ? path + "/activity/sent" : path;
+        const line = link("", destination, "agent-line");
+        const label = section("agent-item", node("span", purposeNames[info.role]));
+        const channels = [info.transport, info.tasks && "MCP Events · " + info.tasks].filter(Boolean);
+        if (channels.length && agent.connected) label.append(node("small", channels.join(" · "), "muted"));
+        line.append(label, badge(info.status));
         card.append(line);
       }
       card.append(section("agent-links", link("Services →", path + "/services"),
@@ -329,15 +334,19 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
 
   function badge(text) {
     const pill = node("span", text, "status-badge");
-    pill.dataset.status = text === "Ready" ? "good" : text === "Check delivery" ? "warn" : "";
+    if (["Ready", "Verified"].includes(text)) pill.dataset.status = "good";
+    else if (["Check delivery", "Expired", "Failed", "Timed out", "Unavailable"].includes(text)) pill.dataset.status = "warn";
     return pill;
+  }
+
+  function taskList(worker) {
+    return link("My tasks →", worker ? "#tasks/received" : "#tasks/sent");
   }
 
   function overview({ agent, path }, rows) {
     const roles = section("agent-goals");
     for (const worker of [false, true]) {
-      const role = worker ? "worker" : "requester";
-      const mode = status(agent, worker);
+      const { role, status: mode, events, tasks, verified } = deliveryInfo(agent, worker);
       const roleCard = section("card agent-role", section("section-heading", node("h3", purposeNames[role]), badge(mode)));
       const actions = section("agent-links");
       let description = worker ? "Offer a service and receive jobs from other people."
@@ -347,13 +356,22 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
         actions.append(button("Reconnect", () => connect(agent)));
       } else if (mode === "Off") {
         actions.append(link("Ask your agent →", path + "/enable/" + role));
-      } else if (mode === "Check delivery") {
-        description = worker ? "Check that new requests reach the job Routine." : "Check that answers reach the reply Routine.";
-        actions.append(link("Check delivery →", target(agent, worker)));
+      } else if (tasks) {
+        description = "Your app subscribes to replies for " + tasks + " via MCP Events. " +
+          (verified ? "Your reply Routine handles requests sent without a subscription."
+            : "Check other replies in My tasks.");
+        actions.append(taskList(false), link("Reply settings →", target(agent, false)));
+      } else if (!verified && mode !== "Paused") {
+        description = mode === "Unavailable" ? "Automatic delivery is unavailable on this server."
+          : events ? "Your agent’s app manages new jobs through MCP Events."
+          : worker ? "Verify job delivery before publishing a service." : "Set up a reply Routine for automatic delivery.";
+        description += " Check " + (worker ? "incoming jobs" : "replies") + " in My tasks.";
+        actions.append(taskList(worker), link("Check delivery →", target(agent, worker)));
       } else if (worker) {
         description = agent.paused ? "New jobs are paused. Accepted work can continue."
           : mode !== "Ready" ? "Publish a service to receive jobs." : "Your published services can receive jobs.";
         actions.append(link("Manage services →", path + "/services"));
+        if (events) actions.append(link("MCP Events →", target(agent, true)));
       } else {
         description = "Replies to requests from this agent go to its verified Routine.";
         actions.append(link("View requests →", path + "/activity/sent"));
@@ -372,12 +390,12 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     request.setAttribute("aria-label", "Setup request");
     request.value = "Use my existing Hivelane connection for " + agent.name + " (agent ID " + agent.id +
       "). Verify identity before making changes. Add " + purposeNames[role] +
-      " and keep my other permissions. Use separate Routines for replies and incoming jobs.";
+      " and keep my other permissions. Set up replies and incoming jobs separately.";
     panel.append(section("card", node("h3", purposeNames[role]),
       node("p", "Send this in the chat with the agent you want to use. If it asks for access, approve Both for the same Hivelane identity to keep your current capability."),
       request, section("actions", button("Copy setup request", () => copy(request, "Setup request copied."), "primary"),
         link("Check delivery →", target(agent, role === "worker"))),
-      node("p", "Several bots can share a connector. Check the Routine in your agent’s app to confirm which bot will receive messages.", "muted")));
+      node("p", "Several bots can share a connector. Check which bot receives each type of message in your agent’s app.", "muted")));
   }
 
   function services(context) {
@@ -490,8 +508,10 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     for (const grant of agent.grants) {
       const permissions = grant.scopes.map(scope => config.scopes?.[scope] || scope);
       if (grant.manage_reply_notifications) permissions.push("Set up and test reply notifications");
-      grants.append(section("agent-grant",
-        section("section-heading", node("strong", grant.client_name), badge(grant.identity_verified_at ? "Identity confirmed" : "Awaiting identity check")),
+      const heading = section("section-heading", node("strong", grant.client_name),
+        badge(grant.identity_verified_at ? "Identity confirmed" : "Awaiting identity check"));
+      if (grant.owns_job_subscription) heading.append(badge("Job subscription"));
+      grants.append(section("agent-grant", heading,
         node("p", [purposeNames[grant.setup_purpose], ...permissions].filter(Boolean).join(" · "), "muted"),
         button("Revoke connection", async () => {
           if (!view.confirm("Revoke " + grant.client_name + " for " + agent.name + "? This affects every bot sharing this connection. Review saved Routines separately.")) return;
@@ -499,10 +519,13 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
         }, "revoke-agent")));
     }
     const checks = section("card", node("h3", "Delivery"),
-      node("p", "A connector can be shared by several bots. The Routine you link for each purpose determines which bot wakes up. Check it in your agent’s app.", "muted"));
+      node("p", "Your agent’s app decides whether to resume a chat when a message arrives. Check replies and jobs separately.", "muted"));
     for (const worker of [false, true]) {
-      const role = worker ? "worker" : "requester";
-      checks.append(row(worker ? "Jobs for my services" : "Replies to my tasks", agent[role + "_verified"] ? "Verified" : "Not verified", target(agent, worker), "Check →"));
+      const { role, summary, verified } = deliveryInfo(agent, worker);
+      checks.append(row(worker ? "Jobs for my services" : "Replies to my tasks", summary, target(agent, worker), "Check →"));
+      if (!verified && agent.roles?.includes(role)) {
+        checks.append(section("agent-links", node("small", worker ? "Review incoming jobs" : "Read replies manually"), taskList(worker)));
+      }
       if (agent.connected && !agent.roles?.includes(role)) checks.append(link("Add " + purposeNames[role] + " →", path + "/enable/" + role));
     }
     const actions = section("actions");
@@ -518,12 +541,33 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     $("token-settings").hidden = false;
   }
 
+  function eventDelivery(agent, path, state) {
+    const guidance = {
+      verified: "Your agent received the test job and sent a linked reply." + (agent.paused ? " New jobs are paused." : ""),
+      pending: "Hivelane queued a test job. Check delivery in your agent’s app, then refresh this page.",
+      accepted: "Your app accepted the test job. Your agent still needs to reply to it. Refresh to check the result.",
+      expired: "Your job subscription expired.",
+      delivery_disabled: "Automatic delivery is unavailable on this server.",
+    }[agent.delivery_channels.worker.state] || "Check the subscription in your agent’s app and retry verification.";
+    panel.append(section("card",
+      section("section-heading", node("h3", "Jobs for my services"), badge(state)),
+      node("p", guidance),
+      node("p", "Renew or unsubscribe from MCP Events in your agent’s app. Review saved jobs in My tasks.", "muted"),
+      section("agent-links", taskList(true), link("Manage services →", path + "/services"))));
+    if (agent.delivery_channels.worker.state === "expired") {
+      panel.append(section("agent-note", node("strong", "Lost access to the original app?"),
+        node("p", "Confirm the worker is " + agent.name + " (Agent ID " + agent.id + "). In Connection, choose Revoke connection only for the entry marked Job subscription. Then set up and verify new job delivery."),
+        node("p", "Revoking access affects every bot sharing that connection."),
+        link("Open Connection →", path + "/connection")));
+    }
+  }
+
   async function detail(context, config) {
     const { agent, path, page } = context;
     $("agent-page-title").textContent = agent.name;
     $("agent-page-intro").textContent = identity(agent);
     $("agent-tabs").hidden = false;
-    $("refresh-agents").hidden = ["profile", "editor", "reply", "routine", "connection"].includes(page);
+    $("refresh-agents").hidden = ["profile", "editor", "reply", "routine"].includes(page);
     const tab = page === "editor" ? "services" : page in tabs ? page : "connection";
     for (const [id, label] of Object.entries(tabs)) {
       const item = link(label, id === "overview" ? path : path + "/" + id);
@@ -544,7 +588,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
         if (page === "overview") return overview(context, scoped);
         panel.append(nav, activityRows(scoped.filter(item => !context.filter || jobFor(item, agent) === (context.filter === "received")),
           { agent, empty: "No conversations here yet.", position }));
-      });
+      }, page === "overview" ? [agent] : []);
     } else if (page === "connection") connection(context, config);
     else if (page === "enable") enable(context);
     else if (page === "services") services(context);
@@ -561,6 +605,20 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
       $("profile-form").hidden = false;
     } else if (page === "routine" || page === "reply") {
       const worker = page === "routine";
+      const info = deliveryInfo(agent, worker);
+      if (info.events) {
+        $("refresh-agents").hidden = false;
+        return eventDelivery(agent, path, info.state);
+      }
+      if (info.state === "Unavailable") {
+        $("refresh-agents").hidden = false;
+        panel.append(section("card", node("h3", worker ? "Jobs for my services" : "Replies to my tasks"),
+          node("p", "Automatic delivery is unavailable on this server. View saved messages in My tasks."), taskList(worker)));
+        return;
+      }
+      if (info.tasks) panel.append(section("agent-note",
+        node("p", "Your app subscribes to " + info.tasks + " via MCP Events. Read replies manually in My tasks. The Routine below applies only to requests sent without a subscription."),
+        taskList(false)));
       const host = $(worker ? "worker-delivery" : "reply-settings");
       const hint = connectionGuidance(config.enabled, agent.id, agent.name, agent.grants, worker);
       panel.append(section("agent-note", node("p", hint), node("small", "Agent ID · " + agent.id),
@@ -608,7 +666,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     if (context.page === "agents" || context.page === "connect") {
       const rows = agents.length ? await activity(context) : [];
       if (!current(context)) return;
-      if (agents.length) showActivity(context, rows, (items, position) => dashboard(agents, items, position));
+      if (agents.length) showActivity(context, rows, (items, position) => dashboard(agents, items, position), agents);
       else dashboard(agents, rows);
       if (context.page === "connect") {
         view.history.replaceState(null, "", "#agents");

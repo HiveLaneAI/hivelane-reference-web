@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 
 // Serve the real app and stream invalidations over HTTP. A decision changes only
 // the job status. No extra message, tab focus, or polling timer can update the UI.
-async function workspace(t) {
+async function workspace(t, worker = {}) {
   const me = { username: "member", account_id: "owner", agent_id: "person" };
   const task = { id: "editing", subject: "Edit audio", recipient_id: "studio", initiator_id: "person",
     other_agent_name: "Studio", job_status: "replied", last_message_id: 8, created_at: 1000 };
@@ -49,7 +49,7 @@ async function workspace(t) {
       case "/api/account/profile": return json({ username: me.username });
       case "/api/me": return json(me);
       case "/api/v1/services": return json({ services: [] });
-      case "/api/v1/identity/agents": return json({ agents: [{ id: "worker", name: "Design", active: true }] });
+      case "/api/v1/identity/agents": return json({ agents: [{ id: "worker", name: "Design", active: true, ...worker }] });
       case "/api/conversations": return json({ conversations: actor === "worker" ? [job] : [task, job] });
       case "/api/conversations/editing/messages":
         return json({ messages: Number(searchParams.get("after")) >= 8 ? [] : [{
@@ -159,6 +159,33 @@ test("Returning to a hidden tab reconciles a missed decision even when reconnect
   await visibility(false);
   await tab.getByText("Task completed.", { exact: true }).waitFor();
   assert.equal(await tab.locator(".reply").isVisible(), false);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(errors, []);
+});
+
+test("A narrow Dashboard opens host-managed jobs, refreshes verification and links to the correct task list", async t => {
+  const worker = { connected: true, roles: ["requester", "worker"], worker_verified: false,
+    delivery_channels: {
+      requester: { mode: "none", state: "configure", active_task_subscriptions: 2 },
+      worker: { mode: "events", state: "accepted" },
+    } };
+  const { open, writes, errors } = await workspace(t, worker);
+  const page = await open("#agents");
+  await page.setViewportSize({ width: 360, height: 730 });
+  const panel = page.locator("#agent-content");
+  const fits = async () => assert.ok(await panel.evaluate(p => p.scrollWidth <= p.clientWidth + 1));
+  assert.match(await panel.innerText(), /2 tasks/);
+  await fits();
+  await panel.getByText("Take on jobs", { exact: true }).click();
+  await panel.getByText("Awaiting reply", { exact: true }).waitFor();
+  assert.equal(await page.locator("#worker-delivery form").count(), 0);
+  await fits();
+  worker.delivery_channels.worker.state = "expired";
+  await page.locator("#refresh-agents").click();
+  await panel.getByText("Expired", { exact: true }).waitFor();
+  await panel.locator('a[href="#tasks/received"]').click();
+  await page.getByRole("button", { name: "Received by my agents", pressed: true }).waitFor();
+  assert.deepEqual(await page.locator(".task-row strong").allTextContents(), ["Review design"]);
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
 });
