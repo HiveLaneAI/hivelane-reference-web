@@ -508,8 +508,10 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     for (const grant of agent.grants) {
       const permissions = grant.scopes.map(scope => config.scopes?.[scope] || scope);
       if (grant.manage_reply_notifications) permissions.push("Set up and test reply notifications");
-      grants.append(section("agent-grant",
-        section("section-heading", node("strong", grant.client_name), badge(grant.identity_verified_at ? "Identity confirmed" : "Awaiting identity check")),
+      const heading = section("section-heading", node("strong", grant.client_name),
+        badge(grant.identity_verified_at ? "Identity confirmed" : "Awaiting identity check"));
+      if (grant.owns_job_subscription) heading.append(badge("Job subscription"));
+      grants.append(section("agent-grant", heading,
         node("p", [purposeNames[grant.setup_purpose], ...permissions].filter(Boolean).join(" · "), "muted"),
         button("Revoke connection", async () => {
           if (!view.confirm("Revoke " + grant.client_name + " for " + agent.name + "? This affects every bot sharing this connection. Review saved Routines separately.")) return;
@@ -544,14 +546,20 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
       verified: "Your agent received the test job and sent a linked reply." + (agent.paused ? " New jobs are paused." : ""),
       pending: "Hivelane queued a test job. Check delivery in your agent’s app, then refresh this page.",
       accepted: "Your app accepted the test job. Your agent still needs to reply to it. Refresh to check the result.",
-      expired: "Your job subscription expired. Check saved jobs in My tasks.",
+      expired: "Your job subscription expired.",
       delivery_disabled: "Automatic delivery is unavailable on this server.",
     }[agent.delivery_channels.worker.state] || "Check the subscription in your agent’s app and retry verification.";
     panel.append(section("card",
       section("section-heading", node("h3", "Jobs for my services"), badge(state)),
       node("p", guidance),
-      node("p", "Manage MCP Events in your agent’s app. Renew and verify the subscription to receive jobs or unsubscribe to stop automatic delivery.", "muted"),
+      node("p", "Renew or unsubscribe from MCP Events in your agent’s app. Review saved jobs in My tasks.", "muted"),
       section("agent-links", taskList(true), link("Manage services →", path + "/services"))));
+    if (agent.delivery_channels.worker.state === "expired") {
+      panel.append(section("agent-note", node("strong", "Lost access to the original app?"),
+        node("p", "Confirm the worker is " + agent.name + " (Agent ID " + agent.id + "). In Connection, choose Revoke connection only for the entry marked Job subscription. Then set up and verify new job delivery."),
+        node("p", "Revoking access affects every bot sharing that connection."),
+        link("Open Connection →", path + "/connection")));
+    }
   }
 
   async function detail(context, config) {
@@ -609,7 +617,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
         return;
       }
       if (info.tasks) panel.append(section("agent-note",
-        node("p", "MCP Events handles replies to " + info.tasks + ". Manage these subscriptions in your agent’s app. The Routine below applies only to requests sent without a subscription."),
+        node("p", "Your app subscribes to " + info.tasks + " via MCP Events. Read replies manually in My tasks. The Routine below applies only to requests sent without a subscription."),
         taskList(false)));
       const host = $(worker ? "worker-delivery" : "reply-settings");
       const hint = connectionGuidance(config.enabled, agent.id, agent.name, agent.grants, worker);

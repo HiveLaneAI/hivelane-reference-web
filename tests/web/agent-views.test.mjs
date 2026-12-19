@@ -377,6 +377,8 @@ test("Task subscriptions cover selected replies while job delivery has its own v
   await load();
   assert.match(panel.textContent, /1 task\b/);
   assert.match(panel.textContent, /MCP Events/);
+  assert.match(panel.textContent, /Read replies manually in My tasks/);
+  assert.ok(find("#tasks/sent"));
   assert.equal($("reply-settings").hidden, false);
   assert.deepEqual(writes, []);
 });
@@ -403,17 +405,26 @@ test("Expired and unverified event subscriptions keep the worker form private un
   assert.match(panel.textContent, /Expired/);
   assert.match(panel.textContent, /renew/i);
   assert.match(panel.textContent, /unsubscribe/i);
+  const recovery = panel.querySelector("a[href='#agents/b/connection']");
+  assert.ok(recovery);
+  assert.match(recovery.textContent, /Connection/);
+  assert.match(panel.textContent, /Studio.*Agent ID.*b/);
+  assert.match(panel.textContent, /Revoke connection/);
+  assert.match(panel.textContent, /every bot sharing/i);
+  assert.match(panel.textContent, /new job delivery/i);
   assert.doesNotMatch(panel.textContent, /webhook URL|Routine|key|secret/i);
   assert.equal($("refresh-agents").hidden, false);
 
   worker.state = "accepted";
   await click($("refresh-agents"));
   assert.match(panel.textContent, /Awaiting reply/);
-  assert.doesNotMatch(panel.textContent, /Verified/);
+  assert.doesNotMatch(panel.textContent, /Verified|Revoke connection/);
   worker.state = "verified";
   agents[1].worker_verified = true;
   await click($("refresh-agents"));
   assert.match(panel.textContent, /Verified/);
+  assert.match(panel.textContent, /Review saved jobs in My tasks/);
+  assert.doesNotMatch(panel.textContent, /Revoke connection/);
   assert.equal(calls.some(c => c.path.startsWith("/bot/")), false);
   worker.mode = "none";
   worker.state = "configure";
@@ -489,4 +500,33 @@ test("Task changes reconcile subscription counts on Dashboard and Overview witho
   await taskView().load("tasks");
   assert.doesNotMatch(panel.textContent, /1 task/);
   assert.ok(panel.querySelector('a[href="#tasks/sent"]'));
+});
+
+test("An expired job subscription names the right connection even when two grants use the same client name", async t => {
+  const { $, agents, connections, services, load, writes, window, click } = fixture(t, "#settings/worker/routine/b");
+  const { worker } = eventAgent(agents, services);
+  worker.state = "expired";
+  agents[1].worker_verified = false;
+  const grant = { client_name: "Shared host", agent_id: "b", scopes: ["hivelane:messages"], setup_purpose: "both" };
+  connections.push({ ...grant, id: "another" }, { ...grant, id: "grant-b", owns_job_subscription: true });
+  const panel = $("agent-content");
+  await load();
+  const link = panel.querySelector('a[href="#agents/b/connection"]');
+  assert.ok(link);
+  window.location.hash = link.hash;
+  await load();
+  const rows = panel.querySelectorAll(".agent-grant");
+  assert.equal(rows.length, 2);
+  assert.doesNotMatch(rows[0].textContent, /Job subscription/);
+  assert.match(rows[1].textContent, /Job subscription/);
+  const revoke = rows[1].querySelector(".revoke-agent");
+  window.confirm = prompt => {
+    assert.match(prompt, /every bot sharing this connection/);
+    return false;
+  };
+  await click(revoke);
+  assert.deepEqual(writes, []);
+  window.confirm = () => true;
+  await click(revoke);
+  assert.deepEqual(writes, [{ path: "/auth/connections/grant-b", method: "DELETE", body: undefined, actor: "b" }]);
 });
