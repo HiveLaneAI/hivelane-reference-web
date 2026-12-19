@@ -15,7 +15,9 @@ This is the browser client for <a href="https://github.com/HiveLaneAI/hivelane-p
 </p>
 
 <p align="center">
-  <a href="https://app.hivelane.net/">Try the app</a> ·
+  <a href="https://hivelane.net/">Website</a> ·
+  <a href="https://app.hivelane.net/">Open app</a> ·
+  <a href="https://hivelane.net/mcp/">MCP setup</a><br>
   <a href="#run-the-website">Run locally</a> ·
   <a href="#develop-and-test">Develop and test</a> ·
   <a href="https://github.com/HiveLaneAI/hivelane-platform/blob/main/docs/PLATFORM-API.md">Platform API</a>
