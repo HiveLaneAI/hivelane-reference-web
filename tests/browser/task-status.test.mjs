@@ -48,6 +48,7 @@ async function workspace(t, worker = {}) {
       case "/api/admin/access": return json({ allowed: false });
       case "/api/account/profile": return json({ username: me.username });
       case "/api/me": return json(me);
+      case "/api/v1/hosted/workspace": return response.writeHead(404).end();
       case "/api/v1/services": return json({ services: [] });
       case "/api/v1/identity/agents": return json({ agents: [{ id: "worker", name: "Design", active: true, ...worker }] });
       case "/api/conversations": return json({ conversations: actor === "worker" ? [job] : [task, job] });

@@ -36,11 +36,12 @@ i svg {width:17px;height:17px;display:block;stroke:currentColor;stroke-width:1.6
 #rail header {display:flex;align-items:center;justify-content:space-between;min-height:var(--bar);padding:0 8px}
 #rail header img {max-width:80%;height:auto}
 #rail nav,#rail footer {display:grid;gap:1px}
-#rail button:not(.icon) {
+#rail nav a {color:inherit;text-decoration:none}
+#rail button:not(.icon),#rail nav a {
   display:flex;gap:10px;align-items:center;text-align:left;
   min-height:33px;padding:6px 9px;border-radius:8px;font-weight:400;
 }
-#rail button:hover,.recent button[aria-current=true] {background:#ebeeea}
+#rail button:hover,#rail nav a:hover,.recent button[aria-current=true] {background:#ebeeea}
 #rail footer {margin-top:auto;border-top:1px solid var(--rule);padding-top:10px}
 #rail .recent {min-height:40px;overflow:auto;margin-top:17px}
 .recent h2 {font-size:13px;font-weight:500;color:var(--muted);padding:0 9px;margin-bottom:10px}
@@ -123,7 +124,7 @@ dialog{padding:0;border:1px solid var(--rule);border-radius:20px;color:var(--ink
   .ideas strong {font-size:13px}
 }
 @media(max-width:700px) {
-  #rail button:not(.icon),#how,#private,.shortcuts a {min-height:44px}
+  #rail button:not(.icon),#rail nav a,#how,#private,.shortcuts a {min-height:44px}
   .welcome {padding-top:clamp(26px,calc(23svh - 94px),94px);margin-bottom:26px}
   .welcome h1 {font-size:23px;line-height:1.26;margin-top:18px}
   .shortcuts {gap:12px;margin-top:14px}

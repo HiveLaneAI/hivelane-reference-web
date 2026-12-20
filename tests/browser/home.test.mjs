@@ -21,6 +21,7 @@ async function openHome(t, member, width) {
     "/api/v1/identity/agents": { agents: [] },
     "/api/conversations": { conversations: [] },
     "/api/v1/services": { services: [] },
+    "/api/v1/hosted/directory": { services: [] },
     "/api/v1/directory/services": { services: [] },
     "/api/mcp/config": { enabled: true, server_url: "https://web.test/mcp" },
     "/api/auth/google": { enabled: false },

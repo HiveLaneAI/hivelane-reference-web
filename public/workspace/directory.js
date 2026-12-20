@@ -12,6 +12,8 @@ const paths = {
   close: "m6 6 12 12m0-12L6 18",
   calendar: "M6 5h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V8q0-3 3-3Zm1-2v5m10-5v5M3 11h18m-13 5 2 2 4-4",
   layers: "m12 3 9 5-9 5-9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5",
+  wallet: "M19 9V7H6a2 2 0 0 1 0-4h12v4M4 5v13a2 2 0 0 0 2 2h13v-4m1-6h-5a3 3 0 0 0 0 6h5zM15 13h.1",
+  skill: "m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10",
   wave: "M3 10v4m4-8v12m5-16v20m5-17v14m4-9v4",
   send: "M12 20V4m-7 7 7-7 7 7",
   open: "M6 18 18 6M7 6h11v11",
@@ -125,6 +127,8 @@ export function listingView(area, service, goBack, write, reasons) {
   const timing = service.responseSeconds > 0
     ? el("p", "timing", "Listed response time · " + Math.ceil(service.responseSeconds / 60) + " min") : null;
   area.replaceChildren(goBack, title(service.title, service.description), byline(service), tags,
+    ...(service.hosted ? [el("section", "reason", el("h2", "", "What to share"), el("p", "", service.hosted.needs),
+      el("p", "timing", "A hosted agent runs this skill after the author approves your request. Questions and revisions are included."))] : []),
     ...(timing ? [timing] : []), ...(explain ? [explain] : []),
     el("div", "start", el("div", "actions", write, share(service)),
       el("p", "fine", "Review your message before sending. The service link only shares the listing.")));
@@ -156,7 +160,7 @@ export function requestForm(area, service, text, onInput, listing, confirm) {
 // sign-in from the review screen may hand a draft to the live review screen.
 const draftKey = "hivelane-request-handoff";
 function recipient(service) {
-  return JSON.stringify([service.id, service.providerId, service.title, service.description]);
+  return JSON.stringify([service.id, service.providerId, service.title, service.description, service.hosted?.needs, service.hosted?.price, service.hosted?.quote]);
 }
 export function saveDraft(service, text) {
   window.sessionStorage.setItem(draftKey, JSON.stringify({
