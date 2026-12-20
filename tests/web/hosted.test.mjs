@@ -67,3 +67,15 @@ test("Ignore private task data and wallet snapshots after an account switch", as
   await assert.rejects(api.task(id), { code: "AGENT_CHANGED" });
   await assert.rejects(api.submit(id, { action: "approve" }), { code: "AGENT_CHANGED" });
 });
+
+test("Receipts use the actual amount, including zero, and preserve legacy settlement terms", async () => {
+  const { totals, receipt, earnings } = await import("../../public/workspace/credits.js");
+  const row = { side: "sell", channel: "skill", status: "completed", price: 1 };
+  assert.equal(receipt({ ...row, amount: 0.5 }).label, "You earned 0.5 credits");
+  assert.equal(receipt({ ...row, amount: 0 }).label, "You earned 0 credits");
+  assert.match(receipt({ side: "buy", price: 5, status: "completed" }).detail, /accepted/);
+  assert.equal(earnings({ skill_reward: 0.25 }, "skill"), "You earn 0.25 credits per delivery.");
+  const billing = { turns: 1, spent: 1, held: 1, pending: 0.5, earned: 0.5 };
+  assert.equal(totals(billing, false), "You paid 1 credit · 1 credit reserved");
+  assert.equal(totals(billing, true), "You earned 0.5 credits · 0.5 credits pending");
+});

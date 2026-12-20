@@ -52,7 +52,7 @@
 .host-form label { font-weight:550;font-size:13px }
 .host-form :is(input:not([type=checkbox]),textarea) { margin-top:6px;font-weight:400;font-size:14px }
 .host-form textarea { resize:vertical;min-height:90px }
-.host-form input[type=number] { width:min(150px,100%) }
+.host-worker,.host-card small { overflow-wrap:anywhere }
 .host-form .actions { margin:0 }
 .host-form .actions:empty { display:none }
 .host-form .host-consent { display:flex;align-items:flex-start;gap:10px;font-weight:400 }
@@ -86,3 +86,5 @@
   .host-card { padding:15px }
   .task-filters button:last-child:nth-child(odd) { grid-column:1 / -1 }
 }
+.credit-rates { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:16px;margin-top:22px }
+.credit-rates p { color:var(--muted);font-size:13px;line-height:1.55;margin:5px 0 0 }

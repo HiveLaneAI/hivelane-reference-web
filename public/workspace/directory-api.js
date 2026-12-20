@@ -41,7 +41,7 @@ export async function hostedServices() {
   }
   return data.services.map(row => ({
     id: "hosted-" + row.id, title: row.title, description: row.offer,
-    provider: row.author, providerId: row.author, tags: ["Hosted skill", credits(row.price)], hosted: row,
+    provider: row.author, providerId: row.author, tags: ["Hosted skill", credits(row.price) + (row.runtime ? " per delivery" : "")], hosted: row,
   }));
 }
 

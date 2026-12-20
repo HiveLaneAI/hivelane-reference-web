@@ -7,6 +7,15 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
   let mode = "login";
   let challengeId;
   let registrationToken;
+  let signupCredits;
+
+  function showCredits() {
+    const grant = $("signup-credits");
+    grant.hidden = mode !== "register" || !signupCredits;
+    grant.textContent = grant.hidden ? "" :
+      "Your new account starts with " + signupCredits + (signupCredits === 1 ? " credit." : " credits.") +
+      " A specialist delivery costs 1 credit. Questions are free.";
+  }
 
   function choose(next = "login") {
     mode = next;
@@ -25,6 +34,7 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
     $("registration-form").hidden = true;
     $("auth-provider").hidden = !googleEnabled;
     $("password-signup-form").hidden = !registering || !passwordSignupEnabled;
+    showCredits();
     $("auth-divider").hidden = registering && !enabled && !passwordSignupEnabled;
     $("email-form").hidden = !enabled;
     $("password-sign-in").hidden = registering;
@@ -123,6 +133,13 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
         }),
       ]);
       passwordSignupEnabled = passwordSignup.enabled;
+      if (passwordSignupEnabled || google.enabled || email.enabled) {
+        // An older server or a policy outage must not prevent sign-in.
+        api("/v1/credits/policy").then(policy => {
+          signupCredits = Number.isInteger(policy.signup_credits) ? policy.signup_credits : undefined;
+          showCredits();
+        }).catch(() => {});
+      }
       enabled = email.enabled;
       googleEnabled = google.enabled;
       if (!$("login-panel").hidden) choose(mode);

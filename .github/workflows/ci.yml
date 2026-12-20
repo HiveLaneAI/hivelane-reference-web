@@ -12,6 +12,8 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts
       - run: npm run vendor:check
-      - run: npm test
+      - name: Verify Web contracts and credit receipts
+        run: npm test
       - run: npx playwright install --with-deps --only-shell chromium
-      - run: npm run test:browser
+      - name: Test browser journeys including signup, policy changes and paid deliveries
+        run: npm run test:browser

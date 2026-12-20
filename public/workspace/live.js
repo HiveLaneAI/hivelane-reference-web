@@ -1,6 +1,7 @@
 // Signed-in workspace. Only explicit requests and replies can start or advance a conversation.
 import { hostedSession } from "./hosted-api.js";
 import { hostedServices } from "./directory-api.js";
+import { deliveryTerms, reservationTerms, totals } from "./credits.js";
 import { workspaceReturn } from "../workspace-route.js";
 import { introduce } from "./introduction.js";
 import { personalMenu, settingsPage } from "./settings.js";
@@ -347,6 +348,7 @@ export async function mountLive(me, controls) {
       area.replaceChildren(title("Review request", service.title),
         el("div", "review", el("small", "", "From"), el("strong", "", sender()),
           el("small", "", "To"), el("strong", "", service.provider), el("p", "", text)),
+        el("p", "hint", deliveryTerms + " " + reservationTerms + " ", link("#credits", "text-link", "View credits")),
         el("p", "fine", "This starts a private conversation. You can follow it in My tasks."),
         el("div", "actions", send, edit), note);
       view.scrollTop = 0;
@@ -424,6 +426,9 @@ export async function mountLive(me, controls) {
   function message(row, id, note) {
     const author = row.author;
     const body = el("div", "message-body", richText.render(row.body));
+    if (row.replyKind === "question" || row.replyKind === "delivery") {
+      body.prepend(el("small", "fine", row.replyKind === "question" ? "Question · Free" : "Delivery"));
+    }
     for (const file of row.attachments) {
       const save = button("Download " + file.filename, "attachment", async () => {
         save.disabled = true;
@@ -491,15 +496,20 @@ export async function mountLive(me, controls) {
       return updateReceipts();
     });
     receipt.setAttribute("aria-expanded", "false");
-    const form = el("form", "reply", input, file, remove, el("div", "compose-foot", attach, note, send));
+    const terms = el("p", "fine", reservationTerms);
+    const form = el("form", "reply", input, file, remove, terms, el("div", "compose-foot", attach, note, send));
     const actions = el("div", "task-controls");
     const area = el("section", "thread", el("div", "thread-top", back("#tasks", "My tasks"), receipt, refresh),
       title(initial.title, initial.incoming ? initial.provider + " → " + initial.sender : initial.sender + " → " + initial.provider), details, log, actions, form);
     let deciding = false;
     function renderControls(data) {
       const job = data.jobStatus;
+      terms.hidden = !data.serviceId || data.incoming || !data.billing;
       form.hidden = data.retired || !data.personal || ["pending","declined","completed"].includes(job);
       actions.replaceChildren();
+      if (data.billing && data.serviceId) {
+        actions.append(link("#credits", "text-link", totals(data.billing, data.incoming)));
+      }
       if (form.hidden) {
         actions.append(note);
         if (input.value || file.files.length) {
@@ -534,9 +544,11 @@ export async function mountLive(me, controls) {
       if (job === "replied" && !data.incoming) act("Mark complete", "complete");
     }
     let turn = 0;
-    let lastId, lastStatus, lastRetired;
+    let lastId, lastStatus, lastRetired, lastBilling;
     function draw(data, force) {
-      if (data.jobStatus !== lastStatus || data.retired !== lastRetired || force) renderControls(data);
+      const currentBilling = JSON.stringify(data.billing);
+      if (data.jobStatus !== lastStatus || data.retired !== lastRetired || currentBilling !== lastBilling || force) renderControls(data);
+      lastBilling = currentBilling;
       lastStatus = data.jobStatus;
       lastRetired = data.retired;
       if (!data.messages) return;
@@ -743,12 +755,12 @@ export async function mountLive(me, controls) {
           if (order) {
             const row = await hosted.task(key);
             if (current !== version) return;
-            order.render(row, snapshot.enabled);
+            order.render(row, snapshot);
             if (!order.area.isConnected) show("My tasks", order.area);
             return;
           }
           if (section === "credits") return show("Credits", creditPage(snapshot, key));
-          if (key === "new") return show("Host a skill", snapshot.enabled ? uploadPage(hooks) :
+          if (key === "new") return show("Host a skill", snapshot.enabled ? uploadPage(hooks, snapshot) :
             el("section", "page", title("Hosting is unavailable", "Ask the server operator to enable the hosted agent."), back("#skills", "Hosted skills")));
           if (key) {
             if (editor) return editor.update(snapshot);

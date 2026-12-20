@@ -1,6 +1,7 @@
 import { connectionGuidance, deliveryInfo, purposeNames, replySetupAgent, workerRoute } from "../agent-setup.js";
 import { createDeliverySettings } from "../delivery-settings.js";
 import { createServiceEditor } from "./agent-services.js";
+import { earnings } from "./credits.js";
 
 const tabs = {
   overview: "Overview", activity: "Activity", services: "Services",
@@ -595,7 +596,17 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     else if (page === "editor") {
       const item = context.id && agent.services.find(item => item.id === context.id);
       if (context.id && !item) panel.append(node("p", "This service is unavailable for this agent.", "card"));
-      else editor.edit(context, item);
+      else {
+        const rewards = $("service-rewards");
+        rewards.hidden = true;
+        const policy = await api("/v1/credits/policy").catch(() => null);
+        if (!current(context)) return;
+        if (policy) {
+          rewards.textContent = earnings(policy, "agent") + " Mark a result as a delivery to earn credits. Questions and retries are free.";
+          rewards.hidden = false;
+        }
+        editor.edit(context, item);
+      }
     } else if (page === "profile") {
       const fields = $("profile-form").elements;
       fields.name.value = agent.name;

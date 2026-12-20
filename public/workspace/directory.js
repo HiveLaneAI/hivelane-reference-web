@@ -1,4 +1,5 @@
 import { matches, serviceLink } from "./directory-api.js";
+import { deliveryTerms } from "./credits.js";
 
 const paths = {
   settings: "M4 7h5m4 0h7M4 17h9m4 0h3M9 7a2 2 0 1 0 4 0a2 2 0 0 0-4 0m4 10a2 2 0 1 0 4 0a2 2 0 0 0-4 0",
@@ -128,7 +129,9 @@ export function listingView(area, service, goBack, write, reasons) {
     ? el("p", "timing", "Listed response time · " + Math.ceil(service.responseSeconds / 60) + " min") : null;
   area.replaceChildren(goBack, title(service.title, service.description), byline(service), tags,
     ...(service.hosted ? [el("section", "reason", el("h2", "", "What to share"), el("p", "", service.hosted.needs),
-      el("p", "timing", "A hosted agent runs this skill after the author approves your request. Questions and revisions are included."))] : []),
+      el("p", "timing", service.hosted.runtime === "kiro" ? "A Kiro worker in Hivelane’s fleet runs this skill."
+        : "A hosted agent runs this skill."))] : []),
+    ...(!service.hosted || service.hosted.runtime ? [el("p", "timing", deliveryTerms)] : []),
     ...(timing ? [timing] : []), ...(explain ? [explain] : []),
     el("div", "start", el("div", "actions", write, share(service)),
       el("p", "fine", "Review your message before sending. The service link only shares the listing.")));

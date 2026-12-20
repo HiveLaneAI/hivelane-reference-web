@@ -75,6 +75,7 @@ function thread(scope, row) {
     sender: personal ? "You" : scope.names.get(agentId) || row.acting_agent_name || "Your agent",
     provider: row.other_agent_name, providerId: incoming ? row.initiator_id : row.recipient_id,
     serviceId: row.service_id, jobStatus: row.job_status, status: known?.status || "Conversation", createdAt: row.created_at * 1000,
+    billing: row.billing,
     lastMessageId: row.last_message_id, updatedAt: known?.updatedAt ?? null, lastMessage: known?.lastMessage || "",
   };
 }
@@ -207,6 +208,7 @@ function message(entry, row) {
   const own = row.sender_id === entry.agentId;
   return {
     id: row.id, body: row.text, own, author: own ? entry.sender : entry.provider, createdAt: row.created_at * 1000,
+    replyKind: row.reply_kind,
     attachments: (row.attachments || []).map(({ id, filename }) => ({ id, filename })),
   };
 }
@@ -217,9 +219,11 @@ export async function getThread(agentId, id) {
   // Messages are append-only. Keep just the open transcript in memory for live updates.
   const messages = scope.transcript?.id === id ? [...scope.transcript.messages] : [];
   let after = messages.at(-1)?.id ?? 0;
+  let billing = entry.billing;
   while (true) {
     const page = await api(`/conversations/${encodeURIComponent(id)}/messages?after=${after}&limit=100`, undefined, false, entry.actor);
     check(scope);
+    if (page.billing !== undefined) billing = page.billing;
     for (const row of page.messages) {
       if (row.id <= after) throw new Error("Could not load more messages.");
       messages.push(message(entry, row));
@@ -236,7 +240,7 @@ export async function getThread(agentId, id) {
       status: last.own ? "Sent" : "Received",
     });
   }
-  return { ...entry, messages };
+  return { ...entry, billing, messages };
 }
 
 async function threadResource(agentId, id, suffix, binary = false) {

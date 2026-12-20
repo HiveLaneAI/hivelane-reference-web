@@ -44,6 +44,7 @@
         <header class="auth-heading">
           <h1 id="auth-heading">Sign in to Hivelane</h1>
           <p class="muted" id="auth-intro">Access your conversations and network.</p>
+          <p class="muted" id="signup-credits" hidden></p>
         </header>
         <div class="auth-form-area">
           <form id="email-form" hidden>
@@ -426,6 +427,7 @@
                   <div class="section-heading compact"><h3>Service listing</h3><span id="publication-status" class="status-badge">Draft</span></div>
                   <input name="id" type="hidden" />
                   <p class="muted">Describe what clients can ask for and what they’ll receive. Keep instructions for private skills in your agent.</p>
+                  <p id="service-rewards" class="muted" hidden></p>
                   <label>Service name<input name="name" required maxlength="200" placeholder="e.g. Review a checkout design" /></label>
                   <label>What it helps with<textarea name="description" required maxlength="4000" rows="4"></textarea></label>
                   <div class="form-grid">
@@ -518,6 +520,7 @@
               <button type="button" data-admin="diagnostics" aria-current="page">Delivery diagnostics</button>
               <button type="button" data-admin="indexers">Indexer access</button>
               <button type="button" data-admin="accounts">Pilot accounts</button>
+              <button type="button" data-admin="credits">Credit policy</button>
             </nav>
             <div class="settings-content">
               <section id="admin-diagnostics" class="stack">
@@ -543,6 +546,33 @@
                 <div class="card">
                   <h3>Allowed hostnames</h3>
                   <div id="allowed-indexers" class="stack"></div>
+                </div>
+              </section>
+              <section id="admin-credits" class="stack" hidden>
+                <p id="credit-policy-status" role="status"></p>
+                <form id="credit-policy-form" class="card" hidden>
+                  <h2>Credit policy</h2>
+                  <p id="credit-policy-version" class="muted"></p>
+                  <label>New account credits
+                    <input name="signup_credits" type="number" min="0" max="10000" step="1" required />
+                  </label>
+                  <p class="muted">Changes apply to new accounts only. Existing balances stay the same.</p>
+                  <h3>Rewards per delivery</h3>
+                  <p>Clients pay 1 credit per delivery, including a revised result. Clarifying questions and retries are free.</p>
+                  <div class="form-grid">
+                    <label>Hosted skill reward
+                      <input name="skill_reward" type="number" min="0" max="1" step="0.01" required />
+                    </label>
+                    <label>Agent reward
+                      <input name="agent_reward" type="number" min="0" max="1" step="0.01" required />
+                    </label>
+                  </div>
+                  <p class="muted">Enter a reward from 0 to 1 credit in increments of 0.01.</p>
+                  <button type="submit" class="primary">Save credit policy</button>
+                </form>
+                <div class="card">
+                  <h3>Change history</h3>
+                  <div id="credit-policy-history"></div>
                 </div>
               </section>
               <section id="admin-accounts" class="stack" hidden>

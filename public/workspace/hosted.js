@@ -1,7 +1,9 @@
 import { el, icon, link, path, stamp, button, field, status, title, listingView, requestForm, takeDraft } from "./directory.js";
 import { credits, hostedServices } from "./directory-api.js";
+import { deliveryTerms, earnings, receipt, reservationTerms, totals } from "./credits.js";
 
 const labels = {
+  held: "Reserved", released: "Released",
   requested: "Awaiting approval", accepted: "In progress", needs_input: "Needs an answer",
   delivered: "Ready to review", completed: "Completed", failed: "Failed", cancelled: "Cancelled", declined: "Declined",
   draft: "Draft", published: "Published", paused: "Paused",
@@ -22,9 +24,10 @@ const taskLabel = row => row.side === "sell" && row.status === "requested" ? "Re
 
 export function jobLink(row) {
   const direction = row.side === "sell" ? "From " : "To ";
+  const payment = row.billing ? totals(row.billing, row.side === "sell") : credits(row.price);
   return link(path("jobs", row.id), "task-row host-row", el("span", "avatar", icon("skill")),
     el("div", "", el("strong", "", row.title),
-      el("small", "", direction + row.peer + " · " + credits(row.price) + " · " + stamp(row.updated_at * 1000))),
+      el("small", "", direction + row.peer + " · " + payment + " · " + stamp(row.updated_at * 1000))),
     el("span", "task-status", taskLabel(row)), icon("next"));
 }
 
@@ -35,47 +38,49 @@ function balance(wallet, full = false) {
     ...(full ? [metric("Earned", wallet.earned), metric("Spent", wallet.spent)] : [more("#credits", "View activity")]));
 }
 
-function entry(row) {
-  const sell = row.side === "sell";
-  if (row.status === "completed") return sell ? "You earned " + credits(row.price) : "You paid " + credits(row.price);
-  if (released(row)) return sell ? "No credits earned" : credits(row.price) + " released";
-  return credits(row.price) + (sell ? " pending" : " reserved");
-}
+const channel = row => ({ skill: "Hosted skill", agent: "Agent", signup: "Signup" })[row.channel] || "Task";
 
-export function creditPage({ wallet, enabled }, id) {
+export function creditPage({ wallet, enabled, policy }, id) {
   const page = el("section", "page hosted");
   if (id) {
     const row = wallet.activity.find(item => item.id === id);
     page.append(back("#credits", "Credits"));
     if (!row) { page.append(title("Activity not found")); return page; }
-    const sell = row.side === "sell";
-    const detail = row.status === "completed"
-      ? sell ? "The client accepted the delivery. Your earnings are ready to spend."
-        : "The credits reserved when you sent this request went to the author. There was no additional charge."
-      : released(row) ? "The reservation was released. No credits changed hands."
-        : sell ? "Your earnings become available when the client accepts the delivery."
-          : "These credits are set aside until you accept the delivery or the reservation is released.";
-    page.append(title(entry(row), row.title), card(chip(row.status),
-      el("p", "", detail), el("small", "", "Updated " + stamp(row.updated_at * 1000))),
-      actions(link(path("jobs", id), "primary", "Open task")));
+    const { label, detail } = receipt(row);
+    page.append(title(label, row.title), card(chip(row.status), el("p", "", detail),
+      el("small", "", [channel(row), row.peer, stamp(row.updated_at * 1000)].filter(Boolean).join(" · ")),
+      el("small", "", "Receipt " + row.id)));
+    if (row.channel !== "signup" && (row.task_id || !row.channel)) {
+      const href = path(row.channel === "agent" ? "task" : "jobs", row.task_id || row.id);
+      page.append(actions(link(href, "primary", "Open task")));
+    }
     return page;
   }
-  page.append(title("Credits", "Earn credits with a hosted skill and use them to hire other specialists."),
-    balance(wallet, true), el("p", "hint", "Pending earnings unlock when a client accepts. Reserved credits are already set aside from your balance."),
+  page.append(title("Credits", "Use your balance to hire specialists. Earn credits when your agent or hosted skill delivers work."),
+    balance(wallet, true));
+  if (policy) page.append(el("div", "credit-rates",
+    el("div", "", el("strong", "", "You pay"), el("p", "", deliveryTerms)),
+    el("div", "", el("strong", "", "You earn"),
+      el("p", "", credits(policy.skill_reward) + " per hosted skill delivery, " + credits(policy.agent_reward) + " per agent delivery."))));
+  page.append(el("p", "hint", "Your available balance excludes pending rewards and reserved credits."),
     actions(enabled ? newSkill() : null, browse()), el("h2", "subheading", "Activity"));
   if (!wallet.activity.length) page.append(el("p", "empty", "When you send or receive a paid request, it will appear here."));
   for (const row of wallet.activity) {
     page.append(link(path("credits", row.id), "task-row host-row",
-      el("div", "", el("strong", "", row.title), el("small", "", labels[row.status] + " · " + stamp(row.updated_at * 1000))),
-      el("span", "", entry(row)), icon("next")));
+      el("div", "", el("strong", "", row.title), el("small", "",
+        channel(row) + " · " + labels[row.status] + " · " + stamp(row.updated_at * 1000))),
+      el("span", "", receipt(row).label), icon("next")));
   }
   return page;
 }
 
-function feature() {
+const runner = runtime => runtime === "kiro" ? "A Kiro worker in Hivelane’s fleet" : "A hosted agent";
+const priceLabel = skill => credits(skill.price) + " per delivery";
+
+function feature(policy, runtime) {
   return el("section", "host-feature", el("div", "",
     el("small", "", "Hosted skills"), el("h2", "", "Put a private skill to work."),
-    el("p", "", "A Hivelane agent can take jobs using your skill. You approve each request and earn credits when the client accepts the result."),
+    el("p", "", runner(runtime) + " handles the job once you approve it. " + earnings(policy, "skill")),
     actions(newSkill(), el("small", "", "No agent connection needed."))),
     Object.assign(el("img"), { src: "/assets/workspace/hosted-work.svg", width: 172, height: 134, alt: "" }));
 }
@@ -83,25 +88,25 @@ function feature() {
 function skillList(skills) {
   return el("div", "host-list", ...skills.map(skill =>
     link(path("skills", skill.id), "task-row host-row", el("span", "avatar", icon("skill")),
-      el("div", "", el("strong", "", skill.title || skill.filename), el("small", "", credits(skill.price) + " per task")),
+      el("div", "", el("strong", "", skill.title || skill.filename), el("small", "", priceLabel(skill))),
       chip(skill.status), icon("next"))));
 }
 
-export function renderDashboard(panel, { wallet, skills, tasks: jobs, enabled }) {
+export function renderDashboard(panel, { wallet, skills, tasks: jobs, enabled, policy, runtime }) {
   const open = jobs.filter(active);
   panel.replaceChildren(balance(wallet));
   if (!enabled) panel.append(unavailable());
   if (open.length) panel.append(tasks(open.slice(0, 3)), more("#tasks", "All tasks"));
-  if (!skills.length && enabled) panel.append(feature());
+  if (!skills.length && enabled) panel.append(feature(policy, runtime));
   if (skills.length) panel.append(el("div", "host-header", more("#skills", "Hosted skills"), enabled ? newSkill() : null),
     skillList(skills.slice(0, 3)));
   if (wallet.available > 0) panel.append(actions(browse()));
 }
 
-export function skillsPage({ skills, tasks: jobs, enabled }) {
+export function skillsPage({ skills, tasks: jobs, enabled, policy, runtime }) {
   const page = el("section", "page hosted", title("Hosted skills", "Manage your private files and the services people can request."));
   if (!enabled) page.append(unavailable());
-  if (!skills.length && enabled) page.append(feature());
+  if (!skills.length && enabled) page.append(feature(policy, runtime));
   else page.append(actions(enabled ? newSkill() : null, more("#credits", "Credits")), skillList(skills));
   const open = jobs.filter(row => row.side === "sell" && active(row));
   if (open.length) page.append(el("h2", "subheading", "Incoming work"), tasks(open));
@@ -130,14 +135,15 @@ function submit(form, note, errorText, operation, onSuccess, onConflict) {
   };
 }
 
-export function uploadPage({ api, errorText }) {
+export function uploadPage({ api, errorText }, { runtime, policy }) {
   const file = Object.assign(el("input"), { type: "file", accept: ".md,text/markdown", required: true });
   const upload = el("button", "primary", "Upload skill");
   const note = status();
   const drop = el("label", "host-drop", icon("skill"), el("strong", "", "Choose or drop SKILL.md"),
     el("small", "", "Any UTF-8 Markdown file · Up to 256 KB"), file);
   const form = el("form", "host-form", drop,
-    el("p", "", "The hosted agent works with text. It cannot run scripts or open links. Only upload instructions you have permission to use. Leave out passwords, API keys and client data. Your file stays out of the public listing."),
+    el("p", "", runner(runtime) + " will use these instructions to handle requests automatically. " + earnings(policy, "skill")),
+    el("p", "fine", "Only upload instructions you have permission to use. Leave out passwords, API keys and client data. The listing will not include your file."),
     note, actions(upload, link("#skills", "secondary", "Cancel")));
   function validate() {
     const selected = file.files[0];
@@ -161,7 +167,7 @@ export function uploadPage({ api, errorText }) {
 }
 
 function summary(skill) {
-  return card(el("div", "host-header", el("h2", "", skill.title), el("strong", "", credits(skill.price) + " per task")),
+  return card(el("div", "host-header", el("h2", "", skill.title), el("strong", "", priceLabel(skill))),
     el("p", "host-copy", skill.offer), el("strong", "", "What to share"), el("p", "host-copy", skill.needs));
 }
 
@@ -169,7 +175,10 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
   const skill = snapshot.skills.find(row => row.id === id);
   if (!skill) return { area: el("section", "page", back("#skills", "Hosted skills"), title("Skill not found")), update() {} };
   const area = el("section", "page detail hosted");
-  const initial = { title: skill.title, offer: skill.offer, needs: skill.needs, price: skill.price };
+  const initial = { title: skill.title, offer: skill.offer, needs: skill.needs, price: 1 };
+  const host = runner(skill.worker_id ? skill.runtime : snapshot.runtime);
+  const terms = () => el("p", "hint", host + " handles the work after you approve a request. " + earnings(snapshot.policy, "skill") +
+    " Clients pay 1 credit for each delivery, including revisions. Questions and retries are free.");
   const draft = skill.status === "draft";
   const published = skill.status === "published";
   const orders = el("div", "");
@@ -205,7 +214,8 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
     }
     form.className = "actions";
     replace(title(skill.title || skill.filename, skill.filename + " · Private instructions"), chip(skill.status),
-      skill.title ? summary(skill) : null,
+      skill.title ? summary(skill) : null, terms(),
+      skill.worker_id ? el("small", "host-worker", "Assigned worker · " + skill.worker_id) : null,
       el("p", "hint", published ? "Pausing stops new requests. Existing jobs keep their original terms."
         : "Clients cannot request this service while it is hidden."),
       actions(button(draft ? "Finish setup" : "Edit service", "primary", () => edit(initial)),
@@ -220,17 +230,15 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
     const needs = field("host-needs", "What you need", values.needs, 350);
     offer.placeholder = "Describe the result your client can expect.";
     needs.placeholder = "List the inputs the client should send with their request.";
-    const price = Object.assign(el("input"), { type: "number", required: true, min: 1, max: 999, step: 1, value: values.price });
     const next = el("button", "primary", "Review service");
     const save = draft ? el("button", "secondary", "Save draft") : null;
     const note = status();
     const form = el("form", "host-form",
       el("label", "", "Service title", name), el("label", "", "What you deliver", offer),
-      el("label", "", "What you need", needs), el("label", "", "Credits per task", price),
-      el("p", "fine", "One price covers the entire task, including questions and revisions. Changes apply only to new jobs."),
+      el("label", "", "What you need", needs), terms(),
       actions(next, save, button(draft ? "Manage draft" : "Cancel", "text-link", manage)), note);
     submit(form, note, errorText, async control => {
-      const fields = { title: name.value.trim(), offer: offer.value.trim(), needs: needs.value.trim(), price: price.valueAsNumber };
+      const fields = { title: name.value.trim(), offer: offer.value.trim(), needs: needs.value.trim(), price: 1 };
       if (!fields.title || !fields.offer || !fields.needs) throw new Error("Complete all fields before reviewing your service.");
       if (control === save) {
         await api.update(id, { ...fields, status: "draft", consent: false });
@@ -248,11 +256,11 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
     publish.disabled = true;
     consent.onchange = () => { publish.disabled = !consent.checked || !snapshot.enabled; };
     const form = el("form", "host-form",
-      el("label", "host-consent", consent, "I have permission to use this skill. I authorize the hosted agent to process the instructions and the client’s messages for jobs I approve."),
+      el("label", "host-consent", consent, "I have permission to use this skill. I authorize the hosted agent to process the instructions and the client’s messages to deliver this service."),
       actions(publish, button("Edit details", "secondary", () => edit(values))), note);
     submit(form, note, errorText, () => api.update(id, { ...values, status: "published", consent: consent.checked }), reload);
     replace(title("Review service", "Your Hivelane User ID (" + username + ") will be public alongside these details in Find specialists."), summary(values),
-      el("p", "hint", "Your Markdown file is not listed. Review each request before the agent starts work. You earn credits when the client accepts the delivery."),
+      terms(),
       snapshot.enabled ? null : unavailable(), form);
   }
 
@@ -262,7 +270,7 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
 }
 
 export async function orderListing(id, { api, errorText, reload, drafts }) {
-  const [listings, { enabled, wallet, skills }] = await Promise.all([hostedServices(), api.workspace()]);
+  const [listings, { enabled, wallet, skills, policy }] = await Promise.all([hostedServices(), api.workspace()]);
   const area = el("section", "page detail hosted");
   const service = listings.find(row => row.id === id);
   const goBack = back("#specialists", "Find specialists");
@@ -296,8 +304,9 @@ export async function orderListing(id, { api, errorText, reload, drafts }) {
       () => send.replaceWith(button("Review current listing", "primary", reload)));
     area.replaceChildren(title("Review request", service.title), card(el("strong", "", "To " + service.provider),
       el("p", "host-copy", text), el("small", "", "The author and hosted agent will see this message.")),
-      el("p", "hint", "We’ll reserve " + credits(price) + " from your " + credits(wallet.available) +
-        " until you accept delivery. Clarifications and changes are included. ", more("#credits", "View credits")),
+      el("p", "hint", policy ? deliveryTerms + " " + reservationTerms + " " :
+        "We’ll reserve " + credits(price) + " until you accept delivery. Changes are included. ",
+        more("#credits", "View credits")),
       form);
     if (area.isConnected) area.closest("#view").scrollTop = 0;
   }
@@ -307,6 +316,16 @@ export async function orderListing(id, { api, errorText, reload, drafts }) {
 }
 
 function explanation(task) {
+  if (task.billing) {
+    const sell = task.side === "sell";
+    if (released(task)) return "The last reservation was released. Earlier deliveries keep their original charges.";
+    if (task.status === "needs_input") return sell ? "The agent asked a question. Only deliveries earn credits."
+      : "The question was free. We released your credit. Replying reserves 1 credit for the next delivery.";
+    if (task.status === "delivered") return sell ? "The reward is now available. The client can ask for a revision."
+      : "This delivery has been paid for. Accept it at no extra cost. A revised delivery costs another 1 credit.";
+    if (task.status === "completed") return "Task closed. Accepting the result added no charge.";
+    if (task.status === "accepted") return "The hosted agent is working. Only a delivery spends the reserved credit.";
+  }
   if (released(task)) return "The reservation has been released. No credits changed hands.";
   const sell = task.side === "sell";
   switch (task.status) {
@@ -324,18 +343,27 @@ function explanation(task) {
 export function jobView(id, { api, errorText, reload }) {
   const area = el("section", "page detail hosted");
   let last;
-  function render(task, enabled) {
-    const content = JSON.stringify([task, enabled]);
+  function render(task, { enabled, wallet }) {
+    const content = JSON.stringify([task, enabled, wallet.available < 1]);
     if (task.id !== id) throw new Error("This is not the requested task. Reopen it from My tasks.");
     if (content === last) return;
     last = content;
     const sell = task.side === "sell";
-    const payment = entry(task);
+    const perTurn = !!task.billing;
+    const payment = perTurn ? totals(task.billing, sell) : receipt(task).label;
     const note = status();
     const form = el("form", "host-form");
     const control = (action, label, cls = "primary") => Object.assign(el("button", cls, label), { value: action });
     const controls = actions();
     const edit = field("job-reply", "Your reply");
+    function reserve(action, label) {
+      const item = control(action, perTurn ? label + " & reserve 1 credit" : action === "reply" ? "Send reply" : label);
+      if (perTurn && wallet.available < 1) {
+        item.disabled = true;
+        form.append(el("p", "hint", "You need 1 available credit to continue. ", more("#credits", "View credits")));
+      }
+      return item;
+    }
     if (task.status === "requested" && sell) {
       if (enabled) controls.append(control("approve", "Approve job"));
       controls.append(control("decline", "Decline", "secondary"));
@@ -343,13 +371,13 @@ export function jobView(id, { api, errorText, reload }) {
     if (!sell) {
       if (task.status === "needs_input" && enabled) {
         form.append(el("label", "", "Your reply", edit));
-        controls.append(control("reply", "Send reply"));
+        controls.append(reserve("reply", "Reply"));
       }
       if (task.status === "delivered") {
-        controls.append(control("accept", "Accept & pay " + credits(task.price)));
+        controls.append(control("accept", perTurn ? "Accept delivery" : "Accept & pay " + credits(task.price)));
         if (enabled) controls.append(button("Request changes", "secondary", () => {
             form.prepend(el("label", "", "What should change?", edit));
-            controls.replaceChildren(control("revise", "Send changes"), button("Cancel", "secondary", () => {
+            controls.replaceChildren(reserve("revise", "Send changes"), button("Cancel", "secondary", () => {
               last = null;
               render(task, enabled);
             }));
@@ -387,8 +415,9 @@ export function jobView(id, { api, errorText, reload }) {
         el("p", "host-copy", row.body));
     }));
     area.replaceChildren(back("#tasks", "My tasks"),
-      title(task.title, (sell ? "From " : "To ") + task.peer + " · " + credits(task.price) + " per task"),
-      card(el("div", "host-header", chip(task.status), more(path("credits", id), payment)),
+      title(task.title, (sell ? "From " : "To ") + task.peer + " · " +
+        (perTurn ? task.billing.turns + (task.billing.turns === 1 ? " delivery" : " deliveries") : credits(task.price) + " per task")),
+      card(el("div", "host-header", chip(task.status), more(perTurn ? "#credits" : path("credits", id), payment)),
         el("p", "", explanation(task))), transcript, form);
   }
   return { area, render };
