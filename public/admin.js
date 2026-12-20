@@ -4,6 +4,60 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
   let next = 0;
 
   let summaryRequest = 0;
+  let policyRequest = 0;
+  let policyVersion;
+  const policyForm = $("credit-policy-form");
+  const fields = ["signup_credits", "skill_reward", "agent_reward"];
+
+  function showPolicy(data, message) {
+    policyVersion = data.version;
+    for (const key of fields) policyForm.elements[key].value = data[key];
+    $("credit-policy-version").textContent = "Version " + data.version;
+    $("credit-policy-status").textContent = message;
+    const history = $("credit-policy-history");
+    history.replaceChildren();
+    for (const update of data.history) {
+      const row = node("div", undefined, "settings-item");
+      row.append(node("strong", "Version " + update.version),
+        node("p", [update.updated_by, new Date(update.updated_at * 1000).toLocaleString()].filter(Boolean).join(" · "), "muted"),
+        node("p", "Signup " + update.signup_credits + " · Hosted skill " + update.skill_reward + " · Agent " + update.agent_reward));
+      history.append(row);
+    }
+    if (!data.history.length) history.append(node("p", "No changes yet.", "muted"));
+    policyForm.hidden = false;
+  }
+
+  async function loadPolicy(message = "") {
+    const request = ++policyRequest;
+    policyVersion = undefined;
+    policyForm.hidden = true;
+    $("credit-policy-history").replaceChildren();
+    $("credit-policy-status").textContent = "Loading credit policy…";
+    try {
+      const policy = await api("/admin/credits");
+      if (request === policyRequest) showPolicy(policy, message);
+    } catch (error) {
+      if (request === policyRequest) $("credit-policy-status").textContent = error.message;
+    }
+  }
+
+  form("credit-policy-form", async values => {
+    if (policyVersion === undefined || !policyForm.reportValidity()) return;
+    const request = ++policyRequest;
+    const changes = Object.fromEntries(fields.map(key => [key, Number(values[key])]));
+    const version = policyVersion;
+    policyVersion = undefined;
+    $("credit-policy-status").textContent = "Saving…";
+    try {
+      const updated = await api("/admin/credits", "PUT", { version, ...changes });
+      if (request === policyRequest) showPolicy(updated, "Credit policy saved.");
+    } catch (error) {
+      if (request !== policyRequest) return;
+      if (error.status === 409) return loadPolicy("The policy changed elsewhere. Review the latest values before saving.");
+      policyVersion = version;
+      $("credit-policy-status").textContent = error.message;
+    }
+  });
 
   async function deliverySummary() {
     const request = ++summaryRequest;
@@ -73,6 +127,7 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
       $("admin-" + button.dataset.admin).hidden = button.dataset.admin !== section;
     }
     if (section === "indexers") await loadHosts();
+    if (section === "credits") await loadPolicy();
     if (section === "accounts") {
       next = 0;
       await loadAccounts();
@@ -109,6 +164,12 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
 
   function clear() {
     summaryRequest++;
+    policyRequest++;
+    policyVersion = undefined;
+    policyForm.reset();
+    policyForm.hidden = true;
+    $("credit-policy-history").replaceChildren();
+    $("credit-policy-status").textContent = "";
     $("delivery-summary").replaceChildren();
     $("delivery-result").hidden = true;
     clearPassword();

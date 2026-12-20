@@ -53,8 +53,8 @@ async function workspace(t, worker = {}) {
       case "/api/v1/identity/agents": return json({ agents: [{ id: "worker", name: "Design", active: true, ...worker }] });
       case "/api/conversations": return json({ conversations: actor === "worker" ? [job] : [task, job] });
       case "/api/conversations/editing/messages":
-        return json({ messages: Number(searchParams.get("after")) >= 8 ? [] : [{
-          id: 8, conversation_id: task.id, sender_id: "studio", text: "Finished", created_at: 1010,
+        return json({ billing: task.billing, messages: Number(searchParams.get("after")) >= 8 ? [] : [{
+          id: 8, conversation_id: task.id, sender_id: "studio", text: "Finished", created_at: 1010, reply_kind: task.kind,
         }] });
       case "/api/conversations/events": {
         const owned = searchParams.get("owned") === "true";
@@ -87,6 +87,23 @@ async function workspace(t, worker = {}) {
   };
   return { open, invalidate, job, task, streams, subscriptions, writes, errors };
 }
+
+test("A specialist conversation discloses paid deliveries and releases before a follow-up", async t => {
+  const { open, task, errors, invalidate } = await workspace(t);
+  task.service_id = "editing-skill";
+  task.kind = "question";
+  task.billing = { turns: 0, spent: 0, earned: 0, held: 0, pending: 0 };
+  const tab = await open("#task/editing");
+  await tab.getByText("Question · Free", { exact: true }).waitFor();
+  await tab.getByText("No charge", { exact: true }).waitFor();
+  await tab.getByText(/We reserve 1 credit when you send/).waitFor();
+  await tab.locator("#reply-body").fill("Keep this draft");
+  task.billing.held = 1;
+  invalidate("personal");
+  await tab.getByText("1 credit reserved", { exact: true }).waitFor();
+  assert.equal(await tab.locator("#reply-body").inputValue(), "Keep this draft");
+  assert.deepEqual(errors, []);
+});
 
 test("Completing a task updates another open tab without a new message and keeps its unsent reply", async t => {
   const { open, writes, errors } = await workspace(t);

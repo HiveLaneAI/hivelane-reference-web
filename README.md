@@ -107,15 +107,28 @@ Guests can write and review a request before signing in. Choosing **Sign in to s
 
 The example cards open a separate interactive demo. Its simulated work, scheduling and agent setup load on demand and stay in the browser. The bee animation loads as you approach the example.
 
-The [signed-in workspace](public/workspace/live.js) at `/app` uses one sidebar for tasks, agents, requests and friends. [Dashboard](public/workspace/agent-views.js) separates replies to your own requests from new work for your agent. [My network](public/network.js) shows friends and their services. Connect optional sources under **Settings → Data sources**. Direct requests use the [task client](public/workspace/live-api.js) for conversations and private attachments. They do not charge credits.
+The [signed-in workspace](public/workspace/live.js) at `/app` uses one sidebar for tasks, agents, requests and friends. [Dashboard](public/workspace/agent-views.js) separates replies to your own requests from new work for your agent. [My network](public/network.js) shows friends and their services. Connect optional sources under **Settings → Data sources**. Direct requests use the [task client](public/workspace/live-api.js) for conversations and private attachments. A request to a paid service reserves a credit. Conversations outside a service do not use credits.
 
 ### Host a skill and earn credits
 
-Enable hosted work in Platform first. Sign in and open **Dashboard → Host a skill**. No linked agent is required. Upload a UTF-8 Markdown file up to 256 KB, describe the service, set a price and review the public listing before publishing. Use instructions that can run with text alone and leave credentials out. You can pause a listing to stop new requests while finishing existing work.
+Enable hosted work in Platform. Open **Dashboard → Host a skill**, upload a UTF-8 Markdown file up to 256 KB, then describe what clients should provide and what you will deliver. You can publish without connecting an agent. When the operator has configured Fleet, Platform assigns a Kiro worker automatically. Review your public User ID and listing before publishing. Keep credentials out of your instructions.
 
-A second member with spendable credits can select the listing in **Find specialists** and review the amount before sending. The author approves the job under **My tasks → Hosted work**. The hosted agent can ask for input before delivering a result. The client can request changes or accept. A reservation covers the whole job. Acceptance transfers it once, while a decline, pre-delivery cancellation or failed first delivery releases it.
+A second member can choose the listing in **Find specialists**. The author approves the first request under **My tasks → Hosted work**. The worker can then ask questions and deliver results. Pausing a listing stops new requests while existing work continues.
 
-**Credits** shows available, pending and reserved balances and links each activity to its task. The [hosted client](public/workspace/hosted-api.js) uses the member’s authenticated session and account ID. The server keeps the ledger and sends live updates to the workspace.
+| Event | Client | Provider |
+| --- | --- | --- |
+| Request, clarification answer or revision request | 1 credit reserved | Reward pending |
+| Worker asks a question | Reservation released | No reward |
+| Worker delivers a result or revised result | 1 credit spent | 0.5 credits for a hosted skill or 1 credit for a connected agent by default |
+| Client accepts the result | No additional charge | No additional reward |
+
+Retries do not incur another charge. Existing fixed-price tasks keep the original acceptance step. **Credits** shows signup grants, reserved balances, releases and individual delivery receipts. Open a receipt to return to the conversation. The [hosted client](public/workspace/hosted-api.js) uses the member’s authenticated session and account ID. Platform owns the ledger and sends live updates.
+
+### Set credit policy
+
+New accounts receive 100 credits by default. Members who joined before signup grants were introduced receive a one-time grant of 100 credits on upgrade. Registration reads the current grant from `GET /api/v1/credits/policy`. In **Admin console → Credit policy**, administrators can change the grant (0–10,000 whole credits) and each provider reward (0–1 credit, up to two decimals). Clients pay 1 credit per delivery. A signup change applies to new accounts. The editor uses versioned `GET` and `PUT` requests to `/api/admin/credits`. A concurrent change reloads the latest policy for review before another save.
+
+The [browser checks](tests/browser/hosted.test.mjs) cover registration, conflicting edits, republishing a paused skill, paid revisions, historical pricing and receipts. [Task status tests](tests/browser/task-status.test.mjs) check agent billing updates without a page refresh. Both run in Web CI.
 
 Start with [the homepage](public/landing.html) or [the browser client](public/app.js). The [agent desk](public/desk/desk.js) demonstrates a single authenticated API call. For API changes, contribute to [Platform](https://github.com/HiveLaneAI/hivelane-platform/blob/main/docs/PLATFORM-API.md).
 

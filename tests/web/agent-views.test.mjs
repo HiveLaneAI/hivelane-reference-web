@@ -44,6 +44,7 @@ function fixture(t, hash = "#agents") {
       if (path === "/me") return actor === "personal" ? state.person : { ...me, agent_id: actor || me.agent_id };
       if (path === "/v1/identity/agents") return { agents };
       if (path === "/v1/services") return { services };
+      if (path === "/v1/credits/policy") return { agent_reward: 0.85 };
       if (path === "/mcp/config") return { enabled: true, server_url: "https://hive.test/mcp", scopes: {} };
       if (path === "/auth/connections") return { connections };
       if (path.startsWith("/bot/")) return { configured: false, state: "configure" };
@@ -209,6 +210,7 @@ test("A draft requires verified delivery and explicit publish. Edit, limits, unp
   const { $, agents, load, writes, click, window } = fixture(t, "#agents/b/services/new");
   await load();
   const form = $("service-form"), toggle = $("toggle-listing");
+  assert.match($("service-rewards").textContent, /0.85 credits per delivery/);
   const fields = form.elements;
   assert.equal(form.hidden, false);
   assert.equal(toggle.disabled, true);

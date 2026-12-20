@@ -106,6 +106,9 @@ for (const sameProvider of [true, false]) {
       }
       if (url.endsWith("/contacts")) {
         contacts.push(url);
+        if (contacts.length === 2) {
+          return Response.json({ detail: "Insufficient available credits. This turn requires 1 credit." }, { status: 409 });
+        }
         return Response.json({ detail: "A current completed recommendation is required" }, { status: 409 });
       }
       throw new Error("Unexpected request " + url);
@@ -149,6 +152,9 @@ for (const sameProvider of [true, false]) {
       await click("Review request");
       await click("Send request");
       assert.equal(contacts[1], "/api/v1/matching/sessions/search2/contacts");
+      assert.match($("view").textContent, /Insufficient available credits/);
+      assert.doesNotMatch($("view").textContent, /Refresh matches/);
+      assert.equal(searches.length, 2);
     }
   });
 }

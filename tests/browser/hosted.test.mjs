@@ -7,6 +7,8 @@ import { chromium } from "playwright";
 const root = fileURLToPath(new URL("../../public/", import.meta.url));
 const skillId = "dc18d23a-ce3b-4e4e-ae38-2c3b60435a90", taskId = "7518b053-8af2-4ea4-a14a-9655dbdf0ce8";
 
+const policy = { version: 2, signup_credits: 100, skill_reward: 0.5, agent_reward: 1, turn_price: 1 };
+
 async function browser(t, width) {
   const engine = await chromium.launch();
   t.after(() => engine.close());
@@ -36,8 +38,8 @@ async function browser(t, width) {
     const { pathname } = new URL(req.url());
     const json = json => route.fulfill({ json });
     if (api[pathname]) return json(api[pathname]);
-    if (pathname === "/app" || pathname.startsWith("/assets/")) {
-      return route.fulfill({ path: resolve(root, pathname === "/app" ? "index.html" : pathname.slice(8)) });
+    if (["/app", "/sign-in"].includes(pathname) || pathname.startsWith("/assets/")) {
+      return route.fulfill({ path: resolve(root, !pathname.startsWith("/assets/") ? "index.html" : pathname.slice(8)) });
     }
     const path = pathname.replace(/^\/api\/v1\/hosted/, "");
     if (path === "/directory") return json({ services });
@@ -64,7 +66,7 @@ async function browser(t, width) {
           return route.fulfill({ status: 409, json: { detail: "Review the new quote." } });
         }
         state.tasks = [{ account_id: "owner", service_id: skillId, id: taskId, title: "Edit sound", side: "buy", version: 1,
-          peer: "Lin", price: 3, can_cancel: true, status: "requested", messages: [{ role: "buyer", body: req.postDataJSON().body }] }];
+          peer: "Lin", price: req.postDataJSON().price, can_cancel: true, status: "requested", messages: [{ role: "buyer", body: req.postDataJSON().body }] }];
         return json(state.tasks[0]);
       }
       if (path === "/tasks/" + taskId) {
@@ -83,11 +85,13 @@ async function browser(t, width) {
   const click = name => page.getByRole("button", { name, exact: true }).click();
   const wait = text => page.getByText(text, { exact: true }).first().waitFor();
   const fits = async () => assert.ok(await page.locator("#view").evaluate(v => v.scrollWidth <= v.clientWidth + 1));
-  return { page, requests, errors, services, state, go, click, wait, fits };
+  return { page, requests, errors, services, state, go, click, wait, fits, api, skill };
 }
 
 test("A new member without a connected agent can publish and review hosted work on mobile", async t => {
-  const { page, requests, errors, state, go, click, wait, fits } = await browser(t, 390);
+  const { page, requests, errors, state, go, click, wait, fits, skill } = await browser(t, 390);
+  Object.assign(state, { policy, runtime: "kiro" });
+  Object.assign(skill, { runtime: "kiro", worker_id: "kiro-001" });
   await go("agents");
   await page.locator('#workspace a[href="#skills/new"]').first().click();
   await page.locator("input[type=file]:visible").setInputFiles({ name: "SKILL.md", mimeType: "text/markdown", buffer: Buffer.alloc(262145) });
@@ -99,8 +103,10 @@ test("A new member without a connected agent can publish and review hosted work 
   await page.getByLabel("Service title").fill("Edit sound");
   await page.getByLabel("What you deliver").fill("A short edit plan");
   await page.getByLabel("What you need", { exact: true }).fill("One transcript");
-  await page.getByLabel("Credits per task").fill("5");
+  assert.equal(await page.getByLabel("Credits per task").count(), 0);
   await click("Review service");
+  assert.match(await page.locator("#view").innerText(), /Kiro/);
+  assert.match(await page.locator("#view").innerText(), /0.5 credits/);
   assert.match(await page.locator("#view").innerText(), /Your Hivelane User ID \(member\) will be public/);
   await fits();
   assert.ok(await page.getByRole("button", { name: "Publish service" }).isDisabled());
@@ -111,7 +117,7 @@ test("A new member without a connected agent can publish and review hosted work 
   assert.match(requests[0].postData(), /filename="SKILL.md"/);
   assert.equal(requests[1].method(), "PUT");
   assert.deepEqual(requests[1].postDataJSON(), {
-    title: "Edit sound", offer: "A short edit plan", needs: "One transcript", price: 5, status: "published", consent: true,
+    title: "Edit sound", offer: "A short edit plan", needs: "One transcript", price: 1, status: "published", consent: true,
   });
   await go("specialists");
   await page.locator(".service-card").first().click();
@@ -225,5 +231,140 @@ test("An unavailable runner still allows a held request to be declined", async t
   assert.equal(await page.getByRole("button", { name: "Approve job" }).count(), 0);
   assert.equal(await page.locator(".host-transcript img").count(), 0);
   assert.equal(requests.length, 0);
+  assert.deepEqual(errors, []);
+});
+
+test("Turn pricing discloses a new reservation and closes a delivered job without recharging", async t => {
+  const { page, services, state, go, click, wait, requests, fits, errors } = await browser(t, 390);
+  state.policy = policy;
+  state.wallet.available = 100;
+  services.push({ id: skillId, runtime: "kiro", quote: "v1", author: "Lin", title: "Edit sound", offer: "A timeline", needs: "Transcript", price: 1 });
+  await go("service/hosted-" + skillId);
+  await click("Write a request");
+  await page.locator("#request-body").fill("Edit my clip");
+  await click("Review request");
+  assert.match(await page.locator("#view").innerText(), /1 credit per delivery/);
+  await click("Send & reserve 1 credit");
+  await wait("Cancel request");
+  const task = state.tasks[0];
+  function update(status, turns) {
+    Object.assign(task, { status, version: task.version + 1, billing: { turns, spent: turns, earned: 0, held: 0, pending: 0 } });
+    state.revision++;
+  }
+  update("needs_input", 0);
+  await page.locator("#view textarea").fill("Keep the intro");
+  assert.match(await page.locator("#view").innerText(), /released/);
+  await click("Reply & reserve 1 credit");
+  await wait("In progress");
+  update("delivered", 1);
+  await click("Request changes");
+  await page.locator("#view textarea").fill("Add a timestamp");
+  await click("Send changes & reserve 1 credit");
+  await wait("In progress");
+  update("delivered", 2);
+  await click("Accept delivery");
+  await wait("Completed");
+  assert.match(await page.locator("#view").innerText(), /You paid 2 credits/);
+  await fits();
+  assert.deepEqual(requests.map(r => r.postDataJSON().action), [undefined, "reply", "revise", "accept"]);
+  assert.deepEqual(errors, []);
+});
+
+test("Activity links each receipt to the correct skill or agent and keeps signup separate", async t => {
+  const { page, state, go, fits, errors } = await browser(t, 390);
+  state.policy = policy;
+  const ids = ["1", "2", "3", "4"].map(i => i + taskId.slice(1));
+  state.wallet.activity = [
+    ["signup", "signup", 100, "completed", "Welcome"],
+    ["skill", "sell", 0.5, "completed", "Timeline"],
+    ["agent", "buy", 1, "held", "Review"],
+    ["agent", "buy", 1, "released", "Review"],
+  ].map(([channel, side, amount, status, title], i) => ({
+    id: ids[i], task_id: i ? taskId : null, price: 1, amount, channel, side, status, title, updated_at: 42,
+  }));
+  for (const [i, text] of ["100 credits", "You earned 0.5 credits", "1 credit reserved", "1 credit released"].entries()) {
+    await go("credits");
+    await page.locator('#view a[href="#credits/' + ids[i] + '"]').click();
+    await page.getByRole("heading", { name: new RegExp(text) }).waitFor();
+    const target = page.locator('#view a:has-text("Open task")');
+    if (!i) {
+      assert.equal(await target.count(), 0);
+      assert.match(await page.locator("#view").innerText(), /one-time grant/);
+    } else assert.equal(await target.getAttribute("href"), (i === 1 ? "#jobs/" : "#task/") + taskId);
+    await fits();
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("Signup uses the public grant and never requests the administrator policy", async t => {
+  const { page, api, errors } = await browser(t, 390);
+  api["/api/auth/session"] = { authenticated: false };
+  api["/api/auth/register/password"] = { enabled: true };
+  api["/api/v1/credits/policy"] = { ...policy, signup_credits: 125 };
+  await page.goto("https://web.test/sign-in?mode=register");
+  await page.getByText(/125 credits/).waitFor();
+  assert.ok(await page.locator("#password-signup-form").isVisible());
+  assert.deepEqual(errors, []);
+});
+
+test("Only an admin can edit versioned rewards. A conflict reloads the policy without retrying", async t => {
+  const { page, api, errors, go, click } = await browser(t, 390);
+  api["/api/admin/access"] = { allowed: true };
+  let current = { ...policy, history: [{ ...policy, updated_at: 42, updated_by: "admin" }] };
+  const writes = [];
+  await page.route("**/api/admin/credits", route => {
+    const req = route.request();
+    if (req.method() === "GET") return route.fulfill({ json: current });
+    writes.push(req.postDataJSON());
+    if (writes.length === 1) {
+      current = { ...current, version: 3, skill_reward: 0.6 };
+      return route.fulfill({ status: 409, json: { detail: "Policy changed" } });
+    }
+    current = { ...current, ...writes.at(-1), version: 4 };
+    return route.fulfill({ json: current });
+  });
+  await go("admin");
+  await click("Credit policy");
+  const skill = page.getByLabel("Hosted skill reward", { exact: true });
+  await skill.fill("0.555");
+  await click("Save credit policy");
+  assert.equal(writes.length, 0);
+  await skill.fill("0.25");
+  await click("Save credit policy");
+  await page.getByText(/changed elsewhere/).first().waitFor();
+  assert.equal(await skill.inputValue(), "0.6");
+  await skill.fill("0.75");
+  await click("Save credit policy");
+  await page.getByText(/Version 4/).first().waitFor();
+  assert.deepEqual(writes, [0.25, 0.75].map((skill_reward, i) => ({ version: i+2, skill_reward, agent_reward: 1, signup_credits: 100 })));
+  assert.deepEqual(errors, []);
+});
+
+test("A paused older listing can be assigned to Kiro at the fixed delivery price", async t => {
+  const { page, state, skill, go, click, wait, requests, errors } = await browser(t, 390);
+  Object.assign(state, { policy, runtime: "kiro" });
+  Object.assign(skill, { status: "paused", title: "Help", offer: "One test", needs: "Input", price: 5, runtime: "local" });
+  state.skills.push(skill);
+  await go("skills/" + skillId);
+  await click("Edit service");
+  await click("Review service");
+  assert.match(await page.locator("#view").innerText(), /Kiro/);
+  assert.match(await page.locator("#view").innerText(), /1 credit per delivery/);
+  assert.equal(requests.length, 0);
+  await page.locator("#view input[type=checkbox]").check();
+  await click("Publish service");
+  await wait("Pause service");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].postDataJSON().price, 1);
+  assert.equal(requests[0].postDataJSON().consent, true);
+  assert.deepEqual(errors, []);
+});
+
+test("A member cannot fetch or edit admin policy through a bookmarked admin tab", async t => {
+  const { page, go, errors } = await browser(t, 390);
+  await go("admin");
+  await page.locator("#view").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Credit policy" }).count(), 0);
+  assert.ok(await page.locator("#credit-policy-form").isHidden());
   assert.deepEqual(errors, []);
 });
