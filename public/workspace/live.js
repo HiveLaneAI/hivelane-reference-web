@@ -334,7 +334,8 @@ export async function mountLive(me, controls) {
           if (send.isConnected) location.hash = path("task", result.id);
           else if (view.isConnected) refreshInbox().catch(errorText);
         } catch (error) {
-          if (suggested && send.isConnected && error.code !== "AGENT_CHANGED" &&
+          const unfunded = error.status === 409 && error.message?.startsWith("Insufficient available credits");
+          if (suggested && send.isConnected && !unfunded && error.code !== "AGENT_CHANGED" &&
               (error.status === 409 || error.status === 404 || error.code === "SERVICE_CHANGED")) {
             offerRefresh(send.parentElement, note, text);
             return;
