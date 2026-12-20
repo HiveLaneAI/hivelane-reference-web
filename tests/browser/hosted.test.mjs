@@ -287,8 +287,10 @@ test("Activity links each receipt to the correct skill or agent and keeps signup
     await page.locator('#view a[href="#credits/' + ids[i] + '"]').click();
     await page.getByRole("heading", { name: new RegExp(text) }).waitFor();
     const target = page.locator('#view a:has-text("Open task")');
-    if (!i) assert.equal(await target.count(), 0);
-    else assert.equal(await target.getAttribute("href"), (i === 1 ? "#jobs/" : "#task/") + taskId);
+    if (!i) {
+      assert.equal(await target.count(), 0);
+      assert.match(await page.locator("#view").innerText(), /one-time grant/);
+    } else assert.equal(await target.getAttribute("href"), (i === 1 ? "#jobs/" : "#task/") + taskId);
     await fits();
   }
   assert.deepEqual(errors, []);

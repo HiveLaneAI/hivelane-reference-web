@@ -23,7 +23,7 @@ export function receipt(row) {
   const sell = row.side === "sell";
   const amount = credits(row.amount ?? row.price);
   if (row.channel === "signup") return {
-    label: amount + " added", detail: "These credits were added when you created your account.",
+    label: amount + " added", detail: "You can spend this one-time grant on specialist services.",
   };
   const legacy = !row.channel;
   if (row.status === "completed") return {

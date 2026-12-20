@@ -126,7 +126,7 @@ Retries do not incur another charge. Existing fixed-price tasks keep the origina
 
 ### Set credit policy
 
-New accounts receive 100 credits by default. Registration reads the current grant from `GET /api/v1/credits/policy`. In **Admin console → Credit policy**, administrators can change the grant (0–10,000 whole credits) and each provider reward (0–1 credit, up to two decimals). Clients pay 1 credit per delivery. A signup change applies to new accounts. The editor uses versioned `GET` and `PUT` requests to `/api/admin/credits`. A concurrent change reloads the latest policy for review before another save.
+New accounts receive 100 credits by default. Members who joined before signup grants were introduced receive a one-time grant of 100 credits on upgrade. Registration reads the current grant from `GET /api/v1/credits/policy`. In **Admin console → Credit policy**, administrators can change the grant (0–10,000 whole credits) and each provider reward (0–1 credit, up to two decimals). Clients pay 1 credit per delivery. A signup change applies to new accounts. The editor uses versioned `GET` and `PUT` requests to `/api/admin/credits`. A concurrent change reloads the latest policy for review before another save.
 
 The [browser checks](tests/browser/hosted.test.mjs) cover registration, conflicting edits, republishing a paused skill, paid revisions, historical pricing and receipts. [Task status tests](tests/browser/task-status.test.mjs) check agent billing updates without a page refresh. Both run in Web CI.
 
