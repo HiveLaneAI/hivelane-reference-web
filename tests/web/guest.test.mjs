@@ -16,6 +16,10 @@ test("the guest UI identifies sample work and links to real sign-in and settings
   assert.ok(guest.querySelector('a[href="/sign-in?mode=register#workspace"]'));
   assert.ok(guest.querySelector('.shortcuts a[href="/sign-in?mode=register#agents/connect"]'));
   assert.match(guest.querySelector('#rail').textContent, /Dashboard/);
+  assert.ok(guest.querySelector('#rail a[href="/sign-in#skills"]'));
+  assert.ok(guest.querySelector('#rail a[href="/sign-in#credits"]'));
+  assert.ok(guest.querySelector('.shortcuts a[href="/sign-in#skills/new"]'));
+  assert.equal(guest.querySelector('.private-skill a[href="#host"]'), null);
   assert.equal(guest.querySelectorAll('.shortcuts a[href*="#settings/"]').length, 0);
   assert.deepEqual([...guest.querySelectorAll("[data-idea]")].map(b => b.dataset.idea),
     ["time", "design", "audio"]);
@@ -220,6 +224,7 @@ test("A home search loads real listings on demand and never sends the search or 
     calls.push(url);
     assert.equal(init.body, undefined);
     if (url === "/api/auth/session") return Response.json({ authenticated: false });
+    if (url === "/api/v1/hosted/directory") return Response.json({ services: [] });
     assert.equal(url, "/api/v1/directory/services");
     assert.equal(init.method, "GET");
     if (offline) return new Response("", { status: 503 });
@@ -254,6 +259,6 @@ test("A home search loads real listings on demand and never sends the search or 
   assert.equal(document.querySelectorAll(".service-card").length, 1);
   card.click();
   await waitFor("#directory .detail");
-  assert.deepEqual(calls, ["/api/auth/session", ...Array(3).fill("/api/v1/directory/services")]);
+  assert.deepEqual(calls, ["/api/auth/session", ...Array(3).fill(["/api/v1/directory/services", "/api/v1/hosted/directory"]).flat()]);
   assert.equal(document.querySelector('script[src$="/pages.js"],script[src$="/landing-flight.js"]'), null);
 });

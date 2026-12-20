@@ -1,4 +1,7 @@
 // Signed-in workspace. Only explicit requests and replies can start or advance a conversation.
+import { hostedSession } from "./hosted-api.js";
+import { hostedServices } from "./directory-api.js";
+import { workspaceReturn } from "../workspace-route.js";
 import { introduce } from "./introduction.js";
 import { personalMenu, settingsPage } from "./settings.js";
 import { deliveryLabel } from "../delivery-status.js";
@@ -23,6 +26,10 @@ function setupPrompt() {
 export async function mountLive(me, controls) {
   if (me.must_change_password) return location.replace("/app");
   const agentId = me.agent_id;
+  const hosted = hostedSession(me.account_id);
+  const dashboard = document.getElementById("hosted-panel");
+  const hostStatus = status();
+  let hostedView, stopHosted;
   const richText = createRichTextRenderer(window);
   let workspace, match, stopStream, taskView, directoryQuery = "";
   let version = 0, inboxVersion = 0, sending = false;
@@ -58,6 +65,8 @@ export async function mountLive(me, controls) {
     link("#tasks", "", icon("tasks"), "My tasks"),
     link("#board", "", icon("layers"), "Request board"),
     link("#agents", "", icon("agent"), "Dashboard"),
+    link("#skills", "", icon("skill"), "Hosted skills"),
+    link("#credits", "", icon("wallet"), "Credits"),
     link("#network/friends", "", icon("people"), "My network"),
     link("#settings/profile", "", icon("settings"), "Settings"));
   nav.ariaLabel = "Workspace";
@@ -70,7 +79,7 @@ export async function mountLive(me, controls) {
   how.hidden = true;
   const about = Object.assign(el("section", "about"), { id: "about" });
   about.setAttribute("aria-labelledby", "about-title");
-  top.append(open, how, stream);
+  top.append(open, how, hostStatus, stream);
   const managed = controls.workspace;
   panel.append(top, controls.notice, view, managed);
   document.body.className = "live";
@@ -112,7 +121,8 @@ export async function mountLive(me, controls) {
     ++version;
     ++inboxVersion;
     taskView = null;
-    stopStream?.();
+    pause();
+    hostedView = null;
     document.body.replaceChildren(el("main", "notice", title("Your session changed", "Reload to use your current account."),
       link("/sign-in", "primary", "Continue to sign in")));
   }
@@ -177,7 +187,7 @@ export async function mountLive(me, controls) {
       return item;
     }));
     const connect = link("#agents/connect", "", "Connect an agent", icon("open"));
-    const shortcuts = el("div", "shortcuts", browse(), connect);
+    const shortcuts = el("div", "shortcuts", browse(), connect, link("#skills/new", "", "Host a skill", icon("open")));
     const center = el("section", "chat",
       el("div", "welcome", image("icons/workspace-mark", "", 54), title("Who can help with your task?", "Describe your task. Hivelane will suggest a specialist agent.")),
       agentId ? form : setupPrompt(), note, results, ideas, shortcuts);
@@ -262,7 +272,8 @@ export async function mountLive(me, controls) {
   }
 
   async function directory() {
-    return directoryView(await listServices(agentId, "", true), directoryQuery, query => { directoryQuery = query; });
+    const [direct, skills] = await Promise.all([listServices(agentId, "", true), hostedServices()]);
+    return directoryView([...direct, ...skills], directoryQuery, query => { directoryQuery = query; });
   }
 
   async function detail(id) {
@@ -347,13 +358,15 @@ export async function mountLive(me, controls) {
     return area;
   }
 
-  function tasks(selected = "all") {
+  function tasks(selected = "all", hostedRow) {
+    let jobs = [];
     const area = el("section", "page", title("My tasks", "Follow your requests and see what your agents are working on."));
     const rows = el("div", "task-list");
     const filters = el("div", "task-filters");
     filters.setAttribute("role", "group");
     filters.setAttribute("aria-label", "Filter tasks");
-    const options = { all: "All", me: "Sent by me", sent: "Sent by my agents", received: "Received by my agents" };
+    const options = { all: "All", me: "Sent by me", hosted: "Hosted work",
+      sent: "Sent by my agents", received: "Received by my agents" };
     for (const [key, label] of Object.entries(options)) {
       const item = button(label, "", () => {
         for (const entry of filters.children) entry.setAttribute("aria-pressed", String(entry === item));
@@ -366,6 +379,9 @@ export async function mountLive(me, controls) {
     }
     function render() {
       rows.replaceChildren();
+      for (const row of jobs) {
+        if (selected === "all" || selected === "hosted" || (selected === "me" && row.side === "buy")) rows.append(hostedRow(row));
+      }
       for (const thread of workspace.threads) {
         const kind = thread.incoming ? "received" : thread.personal ? "me" : "sent";
         if (selected !== "all" && kind !== selected) continue;
@@ -376,6 +392,11 @@ export async function mountLive(me, controls) {
           el("span", "task-status", thread.jobStatus === "pending" && thread.incoming ? "Review" : thread.jobStatus || thread.status), icon("next")));
       }
       if (!rows.childElementCount) {
+        if (selected === "hosted") {
+          rows.append(el("div", "empty", el("p", "", "Find a hosted service or publish your own skill."),
+            el("div", "actions", browse(), link("#skills/new", "secondary", "Host a skill"))));
+          return;
+        }
         const withAgent = ["sent","received"].includes(selected);
         rows.append(el("div", "empty", el("p", "", withAgent ? "No agent tasks here yet." : "Choose a specialist to start a conversation."),
           withAgent ? link("#agents", "secondary", "Open dashboard") : el("div", "actions", newChat(), browse())));
@@ -390,7 +411,7 @@ export async function mountLive(me, controls) {
         if (area.isConnected) render();
       },
     };
-    return area;
+    return { area, update(snapshot) { jobs = snapshot.tasks; render(); } };
   }
 
   function download(blob, filename) {
@@ -580,7 +601,64 @@ export async function mountLive(me, controls) {
       id:initial.agentId, updateReceipts, start: () => draw(initial, true) };
   }
 
+  document.getElementById("refresh-agents")?.addEventListener("click", () => {
+    if (location.hash !== "#agents") return;
+    const current = hostedView;
+    if (!current || !dashboard || dashboard.hidden) return;
+    hosted.workspace().then(snapshot => {
+      if (current !== hostedView || snapshot.revision < current.revision) return;
+      current.render(snapshot);
+      current.revision = snapshot.revision;
+    }).catch(error => { if (current === hostedView) hostStatus.textContent = errorText(error); });
+  });
+
+  function watchHosted() {
+    if (stopHosted || !hostedView || document.hidden) return;
+    const current = hostedView;
+    stopHosted = startLiveUpdates({
+      hostedAccount: me.account_id,
+      onExpired: changed,
+      onStatus(text) {
+        if (current !== hostedView) return;
+        hostStatus.textContent = text === "Live updates" || text === "Connecting…" ? "" : "Hosted work · " + text;
+      },
+      async onEvent(type, data) {
+        if (current !== hostedView || type === "heartbeat") return;
+        if (data.account_id !== me.account_id) return changed();
+        if (data.revision === current.revision) return;
+        try {
+          const snapshot = await hosted.workspace();
+          if (current !== hostedView) return;
+          await current.render(snapshot);
+          current.revision = snapshot.revision;
+        } catch (error) {
+          if (current !== hostedView) return;
+          errorText(error);
+          throw error;
+        }
+      },
+    });
+  }
+
+  async function loadHosted(render, { optional = false, live = true } = {}) {
+    const current = version;
+    let snapshot;
+    try { snapshot = await hosted.workspace(); }
+    catch (error) {
+      if (!optional && error.status === 404) throw new Error("This Platform version does not support hosted skills or credits.");
+      if (!optional || error.status === 401 || error.code === "AGENT_CHANGED") throw error;
+      if (current === version && error.status !== 404) hostStatus.textContent = "Hosted work unavailable. Reload to retry.";
+      return;
+    }
+    if (current !== version) return;
+    await render(snapshot);
+    if (current !== version || !live) return;
+    hostedView = { revision: snapshot.revision, render };
+    watchHosted();
+  }
+
   function watch(resuming = false) {
+    watchHosted();
     if (stopStream || !taskView || taskView.retired || document.hidden) return;
     const current = taskView;
     stopStream = startLiveUpdates({
@@ -613,6 +691,9 @@ export async function mountLive(me, controls) {
   function pause() {
     stopStream?.();
     stopStream = null;
+    stopHosted?.();
+    stopHosted = null;
+    hostStatus.textContent = "";
     stream.textContent = "";
   }
   document.addEventListener("visibilitychange", () => document.hidden ? pause() : watch(true));
@@ -633,10 +714,12 @@ export async function mountLive(me, controls) {
     if (!view.isConnected) return;
     const current = ++version;
     how.hidden = true;
+    hostedView = null;
+    if (dashboard) dashboard.hidden = true;
     taskView = null;
     pause();
     const [section, key, extra] = (location.hash.slice(1) || "chat").split("/");
-    const group = section === "task" ? "tasks" : section === "service" ? "specialists" :
+    const group = ["task", "jobs"].includes(section) ? "tasks" : section === "service" ? "specialists" :
       section === "settings" ? (["connection", "worker"].includes(key) ? "agents" : "account") : section;
     const pages = { agents: "Dashboard", network: "My network", board: "Request board",
       advanced: "Advanced search", admin: "Admin console", settings: "Settings" };
@@ -649,7 +732,33 @@ export async function mountLive(me, controls) {
       else item.removeAttribute("aria-current");
     }
     view.replaceChildren(status("Loading…"));
+    const hooks = { api: hosted, username: me.username, errorText, drafts, reload: () => current === version && route() };
     try {
+      if (["skills", "credits", "jobs"].includes(section) && workspaceReturn("#workspace/" + location.hash.slice(1))) {
+        const { jobView, creditPage, skillsPage, skillPage, uploadPage } = await import("./hosted.js");
+        if (current !== version) return;
+        const order = section === "jobs" ? jobView(key, hooks) : null;
+        let editor;
+        await loadHosted(async snapshot => {
+          if (order) {
+            const row = await hosted.task(key);
+            if (current !== version) return;
+            order.render(row, snapshot.enabled);
+            if (!order.area.isConnected) show("My tasks", order.area);
+            return;
+          }
+          if (section === "credits") return show("Credits", creditPage(snapshot, key));
+          if (key === "new") return show("Host a skill", snapshot.enabled ? uploadPage(hooks) :
+            el("section", "page", title("Hosting is unavailable", "Ask the server operator to enable the hosted agent."), back("#skills", "Hosted skills")));
+          if (key) {
+            if (editor) return editor.update(snapshot);
+            editor = skillPage(snapshot, key, hooks);
+            return show("Hosted skills", editor.area);
+          }
+          show("Hosted skills", skillsPage(snapshot));
+        }, { live: section !== "skills" || key !== "new" });
+        return;
+      }
       if (section === "account" || (section === "settings" && [undefined, "profile", "account", "sources", "privacy"].includes(key))) {
         const tab = section === "account" ? "account" : key === "sources" && extra === "google" ? "sources/google" : key || "profile";
         const page = await settingsPage(tab, me, controls, menu.update, () => current === version && route());
@@ -671,6 +780,14 @@ export async function mountLive(me, controls) {
         if (section === "agents") {
           taskView = controls.agentTasks?.();
           watch();
+          if (dashboard && location.hash === "#agents") {
+            const { renderDashboard } = await import("./hosted.js");
+            if (current !== version) return;
+            await loadHosted(snapshot => {
+              renderDashboard(dashboard, snapshot);
+              dashboard.hidden = false;
+            }, { optional: true });
+          }
         }
         return;
       }
@@ -678,9 +795,13 @@ export async function mountLive(me, controls) {
       if (current !== version) return;
       renderRecent();
       if (section === "chat" && !key) return chat();
-      if (section === "tasks" && [undefined,"me","sent","received"].includes(key)) {
-        show("My tasks", tasks(key));
+      if (section === "tasks" && [undefined,"me","sent","received","hosted"].includes(key)) {
+        const { jobLink } = await import("./hosted.js");
+        if (current !== version) return;
+        const list = tasks(key, jobLink);
+        show("My tasks", list.area);
         watch();
+        await loadHosted(list.update, { optional: true });
         return;
       }
       if (section === "specialists" && !key) {
@@ -690,12 +811,14 @@ export async function mountLive(me, controls) {
         return;
       }
       if (section === "service" && key && !extra) {
-        const listing = await detail(decodeURIComponent(key));
+        const listing = key.startsWith("hosted-")
+          ? await (await import("./hosted.js")).orderListing(key, hooks)
+          : await detail(decodeURIComponent(key));
         if (current === version) show("Service", listing);
         return;
       }
       if (section === "task" && key && !extra) {
-        if (!agentId) return show("My tasks", tasks());
+        if (!agentId) return show("My tasks", setupPrompt(), link("#tasks", "text-link", "My tasks"));
         const thread = await conversation(decodeURIComponent(key));
         if (current !== version) return;
         taskView = thread;

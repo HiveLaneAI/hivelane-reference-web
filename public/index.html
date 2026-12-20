@@ -17,6 +17,7 @@
     <link rel="stylesheet" media="not all" data-workspace href="/assets/workspace/manage.css" />
     <link rel="stylesheet" media="not all" data-workspace href="/assets/workspace/agents.css" />
     <link rel="stylesheet" media="not all" data-workspace href="/assets/workspace/network.css" />
+    <link rel="stylesheet" media="not all" data-workspace href="/assets/workspace/hosted.css" />
     <script type="module" src="/assets/app.js"></script>
   </head>
   <body>
@@ -375,7 +376,7 @@
                 <header class="agent-title">
                   <a id="agent-back" class="agent-back" href="#agents" hidden>← Agent dashboard</a>
                   <div class="section-heading">
-                    <h2 tabindex="-1" id="agent-page-title">Agent dashboard</h2>
+                    <h2 tabindex="-1" id="agent-page-title">Dashboard</h2>
                     <div class="actions">
                       <button id="refresh-agents" type="button" class="text-button">Refresh</button>
                       <button id="connect-agent" type="button" class="primary" aria-haspopup="dialog">Connect an agent</button>
@@ -383,6 +384,7 @@
                   </div>
                   <p id="agent-page-intro"></p>
                 </header>
+                <section id="hosted-panel" class="hosted" aria-label="Hosted work" hidden></section>
                 <nav id="agent-tabs" class="agent-tabs" aria-label="Agent" hidden></nav>
                 <div id="agent-content" class="stack"></div>
                 <dialog id="connect-dialog" aria-labelledby="connect-title">

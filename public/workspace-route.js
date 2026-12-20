@@ -63,7 +63,7 @@ export function findBrief(hash) {
 }
 
 const pages = new Set(["#chat", "#specialists", "#tasks", "#board", "#account", "#advanced",
-  "#tasks/me", "#tasks/sent", "#tasks/received", "#settings", "#settings/account", "#settings/privacy",
+  "#tasks/me", "#tasks/hosted", "#tasks/sent", "#tasks/received", "#settings", "#settings/account", "#settings/privacy",
   "#settings/sources/google", "#settings/imports", "#settings/connectors", "#admin", "#settings/indexers", "#settings/profile"]);
 
 export function isWorkspaceRoute(hash) {
@@ -75,6 +75,10 @@ export function isWorkspaceRoute(hash) {
 // Keep password and OAuth callbacks on a fixed same-origin path. Never forward a draft.
 export function workspaceReturn(hash) {
   if (hash === "#workspace") return "/#chat";
+  if (/^#workspace\/(skills(?:\/new)?|credits)$/.test(hash) ||
+      /^#workspace\/(skills|jobs|credits)\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(hash)) {
+    return "/#" + hash.slice("#workspace/".length);
+  }
   const legacy = /^#workspace\/service\/([a-zA-Z0-9_-]{1,32})(?::|%3[Aa])([a-zA-Z0-9_-]{1,128})$/.exec(hash);
   if (legacy) return "/#service/" + legacy[1] + "%3A" + legacy[2];
   const match = /^#workspace\/(service|task)\/([a-zA-Z0-9_-]{1,128})$/.exec(hash);

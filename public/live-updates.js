@@ -41,7 +41,7 @@ export async function* readEvents(body) {
   }
 }
 
-export function startLiveUpdates({ onEvent, onStatus, onExpired, onUnavailable, actor, owned = false }) {
+export function startLiveUpdates({ onEvent, onStatus, onExpired, onUnavailable, actor, owned = false, hostedAccount }) {
   const controller = new AbortController();
   let cursor = null;
   const pause = (ms) => new Promise(resolve => {
@@ -59,13 +59,15 @@ export function startLiveUpdates({ onEvent, onStatus, onExpired, onUnavailable, 
         if (owned) params.set("owned", "true");
         if (cursor !== null) params.set("after", cursor);
         const suffix = params.size ? "?" + params : "";
-        const response = await fetch("/api/conversations/events" + suffix, {
+        const address = hostedAccount ? "/api/v1/hosted/events" : "/api/conversations/events" + suffix;
+        const response = await fetch(address, {
           credentials: "same-origin", cache: "no-store", redirect: "error",
-          headers: { "X-Hivelane-Client": "browser", Accept: "text/event-stream", ...(actor && {"X-Hivelane-Actor": actor}) },
+          headers: { "X-Hivelane-Client": "browser", Accept: "text/event-stream", ...(actor && {"X-Hivelane-Actor": actor}),
+            ...(hostedAccount && { "X-Hivelane-Account": hostedAccount }) },
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
-        if (response.status === 401 || response.status === 403) { onExpired(); return; }
+        if (response.status === 401 || response.status === 403 || (hostedAccount && response.status === 409)) { onExpired(); return; }
         if (!response.ok || !response.headers.get("content-type")?.includes("text/event-stream")) throw new Error("Event stream unavailable");
         for await (const event of readEvents(response.body)) {
           if (controller.signal.aborted) return;

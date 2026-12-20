@@ -158,7 +158,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     for (const id of ["profile-form", "token-settings", "reply-settings", "worker-delivery", "agent-tabs", "agent-back", "connect-agent", "refresh-agents"]) {
       $(id).hidden = true;
     }
-    $("agent-page-title").textContent = "Agent dashboard";
+    $("agent-page-title").textContent = "Dashboard";
     $("agent-page-intro").textContent = "";
   }
 

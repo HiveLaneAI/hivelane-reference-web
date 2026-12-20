@@ -8,7 +8,7 @@ import { takeDraft } from "../../public/workspace/directory.js";
 const row = { id: "math", agent_id: "kiro", agent_name: "Kiro Math", name: "Arithmetic",
   description: "<img src=x onerror=alert(1)>", tags: ["numbers"], response_seconds: 60 };
 
-function setup(t, services = [row]) {
+function setup(t, services = [row], hosted = []) {
   const { window } = new JSDOM('<div id="view"></div>', { url: "https://example.test/#specialists" });
   for (const key of ["window", "document", "location"]) {
     const old = Object.getOwnPropertyDescriptor(globalThis, key);
@@ -17,6 +17,7 @@ function setup(t, services = [row]) {
   }
   t.after(() => window.close());
   t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url === "/api/v1/hosted/directory") return Response.json({ services: hosted });
     assert.equal(url, "/api/v1/directory/services");
     assert.equal(init.method, "GET");
     assert.equal(init.body, undefined);
@@ -65,4 +66,29 @@ test("No sample listings when a public service is withdrawn or the directory is 
   showPublicDirectory(view, "#service/math", await publicServices());
   assert.match(view.textContent, /no longer available/);
   assert.equal(view.querySelector("form, .primary, .service-card"), null);
+});
+
+test("Guests can review a hosted service without exposing a draft or silently accepting a new quote", async t => {
+  const hosted = { id: "abc", author: "Lin", offer: "Improve sound", title: "Edit audio",
+    price: 5, needs: "A transcript", quote: "q-1" };
+  const view = setup(t, [], [hosted]);
+  const cards = await publicServices();
+  showPublicDirectory(view, "#specialists", cards, "");
+  assert.match(view.textContent, /Hosted skill · 5 credits/);
+  const listing = view.querySelector(".service-card");
+  assert.equal(listing.hash, "#service/hosted-abc");
+  showPublicDirectory(view, listing.hash, cards);
+  assert.match(view.textContent, /A transcript/);
+  view.querySelector(".primary").click();
+  const input = view.querySelector("textarea");
+  input.value = "A private request";
+  input.oninput();
+  view.querySelector("form").requestSubmit();
+  const signIn = view.querySelector('a[href="/sign-in#workspace/service/hosted-abc"]');
+  assert.ok(signIn);
+  signIn.addEventListener("click", event => event.preventDefault());
+  signIn.click();
+  hosted.quote = "q-2";
+  assert.equal(takeDraft((await publicServices())[0]), null);
+  assert.equal(window.localStorage.length, 0);
 });

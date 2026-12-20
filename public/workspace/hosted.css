@@ -1,0 +1,88 @@
+/* Account-level services and credit activity, shared across dashboard and task views. */
+.hosted.page { max-width:808px }
+.hosted.detail { max-width:680px }
+.hosted .hint { font-size:13px;margin:14px 0 }
+.hosted .hint a { display:inline-flex }
+.hosted :is(p,small) { line-height:1.55 }
+.hosted .actions { flex-wrap:wrap;gap:10px;margin-top:16px }
+.hosted .subheading { margin:28px 0 10px }
+.hosted .status:not(:empty) { padding:10px 0 }
+.host-header { display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap }
+.host-header h2 { flex:1 1 260px }
+.host-header>strong { font-size:14px }
+.host-balance,.host-feature,.host-card,.host-drop {
+  border:1px solid var(--rule);border-radius:16px;background:#fff;
+}
+.host-balance { display:flex;align-items:stretch;overflow:hidden;font-variant-numeric:tabular-nums }
+.host-balance>div {
+  flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:5px;
+  padding:19px clamp(12px,2vw,24px);border-left:1px solid var(--rule);
+}
+.host-balance>div:first-child { flex:1.45;border:none;background:#fcf3dd }
+.host-balance>div:first-child small { color:#78561a }
+.host-balance strong { font-size:22px;font-weight:550;letter-spacing:-.5px }
+.host-balance>div:first-child strong { color:#633f0c;font-size:26px }
+.host-balance a { padding-inline:16px }
+.host-list { margin-top:14px }
+.host-row { display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding-inline:4px }
+.host-row>div { flex:1 1 115px;min-width:0 }
+.host-row .task-status { text-transform:none }
+.host-row svg:last-child { margin:0 }
+.host-row>span:not(.task-status,.avatar) { font-size:13px;color:var(--deep) }
+.host-feature {
+  margin:18px 0;display:flex;align-items:center;justify-content:space-between;gap:18px;
+  padding:clamp(18px,3vw,30px);background:linear-gradient(120deg,#edf3ea,#fafbf5);
+}
+.host-feature>div>small { color:#45624e;font-weight:550 }
+.host-feature p { max-width:50ch;font-size:13px }
+.host-feature h2 { margin:7px 0;font-size:21px;letter-spacing:-.4px }
+.host-feature img { flex:none }
+#hosted-panel .host-header { margin-top:20px }
+#hosted-panel:not([hidden]) ~ #agent-content .agent-welcome { margin-top:24px }
+.hosted .task-status { text-transform:none }
+.host-drop input::file-selector-button {
+  font:inherit;border:1px solid #c9d5ce;border-radius:8px;background:#fff;color:var(--deep);
+  padding:7px 12px;margin-right:10px;cursor:pointer;
+}
+#hosted-panel>.actions { justify-content:end }
+.host-card { display:grid;gap:12px;padding:20px;margin-top:18px }
+.host-card>.task-status { justify-self:start }
+.host-copy { white-space:pre-wrap;color:var(--ink);line-height:1.65 }
+.host-form { display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:20px }
+.host-form label { font-weight:550;font-size:13px }
+.host-form :is(input:not([type=checkbox]),textarea) { margin-top:6px;font-weight:400;font-size:14px }
+.host-form textarea { resize:vertical;min-height:90px }
+.host-form input[type=number] { width:min(150px,100%) }
+.host-form .actions { margin:0 }
+.host-form .actions:empty { display:none }
+.host-form .host-consent { display:flex;align-items:flex-start;gap:10px;font-weight:400 }
+.host-form input[type=checkbox] { width:17px;height:17px;flex-shrink:0;accent-color:var(--deep);margin:1px 0 }
+.host-drop {
+  display:flex;flex-direction:column;align-items:center;text-align:center;padding:32px 14px;
+  border:1px dashed #99ad9f;cursor:pointer;gap:6px;
+}
+.host-drop svg { width:34px;height:34px;margin-bottom:10px;color:#916519 }
+.host-drop strong { font-size:16px }
+.host-drop small { font-weight:400 }
+.host-drop input[type=file] { width:min(100%,285px);border:0;padding:10px;background:none }
+.host-drop:hover,.host-drop.drag { background:var(--sage) }
+.host-transcript article { padding-block:20px;border-bottom:1px solid var(--rule) }
+.host-transcript p { margin-top:8px }
+@media(max-width:700px){
+  .host-balance { flex-wrap:wrap }
+  .host-balance>div { padding:13px 10px }
+  .host-balance>div:first-child { flex:1 1 100%;flex-direction:row;justify-content:space-between;align-items:center;padding-inline:16px }
+  .host-balance>div:nth-child(2) { border:none }
+  .host-balance strong { font-size:18px }
+  .host-balance a { width:100%;justify-content:center;border-top:1px solid var(--rule);min-height:44px }
+  .host-balance small { font-size:11.5px }
+  .host-feature { position:relative }
+  .host-feature img { display:none }
+  .host-form :is(input:not([type=checkbox]),textarea) { font-size:16px }
+  .host-row>.avatar { display:none }
+  .host-row .task-status { font-size:11.5px }
+  .hosted .text-link { min-height:44px }
+  .hosted .hint .text-link { min-height:auto }
+  .host-card { padding:15px }
+  .task-filters button:last-child:nth-child(odd) { grid-column:1 / -1 }
+}
