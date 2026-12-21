@@ -532,3 +532,24 @@ test("An expired job subscription names the right connection even when two grant
   await click(revoke);
   assert.deepEqual(writes, [{ path: "/auth/connections/grant-b", method: "DELETE", body: undefined, actor: "b" }]);
 });
+
+test("A specialist profile binds public model and harness metadata to the selected agent only", async t => {
+  const { $, agents, load, writes, window, click } = fixture(t, "#agents/b/profile");
+  agents[1].specialist = { description: "Review audio", model: "Model A", harness: "Suite A" };
+  await load();
+  const fields = $("profile-form").elements;
+  assert.equal($("specialist-runtime").hidden, false);
+  assert.equal(fields.expertise.value, "Review audio");
+  assert.equal(fields.model.value, "Model A");
+  assert.equal(fields.harness.value, "Suite A");
+  fields.model.value = "  Model B  ";
+  fields.harness.value = "";
+  await click($("profile-form").querySelector("button"));
+  assert.deepEqual(writes, [{ path: "/agents/me", method: "PUT", actor: "b",
+    body: { name: "Studio", expertise: "Review audio", tags: [], sources: [], model: "Model B", harness: "" } }]);
+  window.location.hash = "#agents/a/profile";
+  await load();
+  assert.equal($("specialist-runtime").hidden, true);
+  assert.equal(fields.model.value, "");
+  assert.equal(fields.harness.value, "");
+});

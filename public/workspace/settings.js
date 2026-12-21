@@ -15,6 +15,7 @@ export function personalMenu(me, controls) {
   });
   const menu = el("div","",link("#settings/profile","",icon("user"),"Profile"),
     link("#settings/account","",icon("settings"),"Account & security"),
+    link("#settings/billing","",icon("wallet"),"Billing"),
     link("#settings/indexers","",icon("layers"),"My indexers"),link("#advanced","",icon("specialists"),"Advanced search"),
     controls.admin ? link("#admin","",icon("settings"),"Admin console") : null,
     el("div","divide"),button("Sign out","",()=>controls.signOut()));
@@ -53,17 +54,20 @@ export function personalMenu(me, controls) {
   return {footer,update};
 }
 
-export async function settingsPage(section, me, {api}, update, refresh) {
+export async function settingsPage(section, me, {api}, update, refresh, errorText) {
   const page = section.split("/")[0];
   const tabs = el("nav","s20-tabs");
   tabs.setAttribute("aria-label","Settings");
-  for (const [id,label] of [["profile","Profile"],["account","Account & security"],["sources","Data sources"],["privacy","Privacy"]]) {
+  for (const [id,label] of [["profile","Profile"],["account","Account & security"],["sources","Data sources"],["privacy","Privacy"],["billing","Billing"]]) {
     const item = link("#settings/" + id,"", label);
     if (page === id) item.setAttribute("aria-current","page");
     tabs.append(item);
   }
   const area = el("section","page s20",el("h1","title","Settings"),tabs);
-  if (page === "sources") {
+  if (page === "billing") {
+    const { billingPage } = await import("./billing.js");
+    area.append(await billingPage(me.account_id, section.split("/")[1], errorText));
+  } else if (page === "sources") {
     area.append(...sources(await api("/account/google"),api,section === "sources/google",refresh));
   } else {
     const a = await api("/account/settings");

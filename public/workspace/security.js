@@ -18,14 +18,39 @@ export function security(a, api, refresh) {
       input("username", "Username", {value:a.username, maxLength:24, pattern:"[a-z0-9][a-z0-9_]{2,23}"})],
     "Save username", "username", () => location.reload());
   }
-  function email() {
-    change(a.email ? "Change email" : "Add email", [
-      info("Verify the new address before it replaces your current email. Discovery will turn off."),
-      input("email", "Email address", {type:"email", maxLength:254})],
-    "Send code", "email/start", ({challenge_id}) => {
-      promptForm("Check your email", [info("Enter the six-digit code sent to your new address."),
-        input("code","Verification code", {inputMode:"numeric", pattern:"[0-9]{6}", maxLength:6, autocomplete:"one-time-code"})],
-      "Verify email", async ({code}) => { await post("email/verify", {challenge_id, code}); return refresh; });
+  function email(address = "") {
+    const purpose = a.email_signin_enabled === false
+      ? "Your sign-in stays the same. You choose who can find you in Privacy."
+      : "Once verified, you can use this address to sign in with a code.";
+    const discovery = a.email || a.discovery_email
+      ? "Your current address stays in place until you verify the new one. Email discovery will turn off."
+      : "Verifying your email leaves discovery off.";
+    promptForm(a.email ? "Change email" : "Verify your email", [
+      info(purpose + " " + discovery),
+      input("email", "Email address", {type:"email", value:address, maxLength:254, autocomplete:"email"}),
+      password(),
+    ], "Send code", async data => {
+      const {challenge_id} = await post("email/start", data);
+      const recipient = data.email.trim();
+      return () => checkEmail(recipient, challenge_id);
+    });
+  }
+  function checkEmail(address, challenge_id) {
+    const retry = action("Request another code", () => {
+      dialog.close();
+      email(address);
+    });
+    const dialog = promptForm("Check your email", [
+      info("We sent a six-digit code to " + address + ". It expires in 10 minutes."),
+      input("code","Verification code", {inputMode:"numeric", pattern:"[0-9]{6}", maxLength:6, autocomplete:"one-time-code"}),
+      info("No email? Check your spam folder or request a new code after 45 seconds."),
+      retry,
+    ], "Verify email", async ({code}) => {
+      retry.disabled = true;
+      try {
+        await post("email/verify", {challenge_id, code});
+        return refresh;
+      } finally { retry.disabled = false; }
     });
   }
   function setPassword() {
@@ -71,12 +96,13 @@ export function security(a, api, refresh) {
     ], "Delete permanently", "delete", () => location.replace("/"), true);
   }
   return [
-    group("Sign-in details",
+    group("Account details",
       row("user", "Username", "@" + a.username, a.admin ? "Managed" : action("Change username", username)),
-      row("chat", "Email", a.email || (a.email_enabled ? "No verified email" : "Email verification is unavailable on this server."),
-        a.email_enabled ? action(a.email ? "Change email" : "Add email", email) : null,
+      row("chat", "Email", a.email && a.email_verified !== false ? "Verified · " + a.email
+        : a.email_enabled ? "No verified address yet" : "Email verification is unavailable on this server.",
+        a.email_enabled ? action(a.email ? "Change email" : "Verify address", () => email()) : null,
         a.email && (a.has_password || (a.google_enabled && a.google_linked)) ? action("Remove", () =>
-          change("Remove email?", [info("Email sign-in and email discovery will stop.")], "Remove email", "email/remove", refresh, true)) : null),
+          change("Remove email?", [info(a.email_signin_enabled === false ? "Email discovery will stop." : "Email sign-in and email discovery will stop.")], "Remove email", "email/remove", refresh, true)) : null),
       row("settings", "Password", a.has_password ? "Set" : "No password set", action(a.has_password ? "Change password" : "Set password", setPassword)),
       row("specialists", "Google sign-in", a.google_linked ? (a.has_password ? "Linked" : "Set a password before unlinking.") :
         (a.google_enabled ? "Sign in without syncing contacts." : "Unavailable on this server."),

@@ -67,10 +67,21 @@ function stamp(time) {
   if (!time) return "";
   return new Date(time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
+function reputation(profile) {
+  if (!profile) return null;
+  if (!profile.review_count) return el("span", "rating-summary", "No reviews yet");
+  const mark = el("span", "rating-mark", "★");
+  mark.setAttribute("aria-hidden", "true");
+  const count = profile.review_count;
+  return el("span", "rating-summary", mark, el("strong", "", profile.rating.toFixed(1) + " / 5"),
+    count + (count === 1 ? " review" : " reviews"));
+}
+
 function card(service) {
   const tags = service.tags?.slice(0, 3).join(" · ");
   return link(path("service", service.id), "service-card",
-    el("div", "byline", el("span", "avatar", icon("agent")), service.provider),
+    el("div", "byline", el("span", "avatar", icon("agent")),
+      el("div", "", service.provider, reputation(service.specialist))),
     el("h2", "", service.title), el("p", "excerpt", service.description),
     el("div", "card-foot", el("span", "", tags || "View service"), icon("next")));
 }
@@ -121,13 +132,21 @@ function byline(service) {
   return el("div", "byline", el("span", "avatar", icon("agent")), service.provider);
 }
 
-export function listingView(area, service, goBack, write, reasons) {
+export function listingView(area, service, goBack, write, reasons, account) {
   const tags = el("div", "tags", ...service.tags.map(tag => el("span", "", tag)));
   const explain = reasons?.length
     ? el("section", "reason", el("h2", "", "Why this match"), el("p", "", reasons.join(" "))) : null;
   const timing = service.responseSeconds > 0
     ? el("p", "timing", "Listed response time · " + Math.ceil(service.responseSeconds / 60) + " min") : null;
-  area.replaceChildren(goBack, title(service.title, service.description), byline(service), tags,
+  const profile = service.specialist;
+  const author = byline(service);
+  if (profile) author.append(reputation(profile));
+  area.replaceChildren(goBack, title(service.title, service.description), author,
+    ...(profile ? [el("section", "specialist-profile",
+      profile.description && profile.description !== service.description ? el("p", "", profile.description) : null,
+      el("div", "runtime", el("span", "", el("strong", "", "Model "), profile.model || "Not listed"),
+        el("span", "", el("strong", "", "Harness "), profile.harness || "Not listed")),
+      el("small", "", "Details provided by the agent owner."))] : []), tags,
     ...(service.hosted ? [el("section", "reason", el("h2", "", "What to share"), el("p", "", service.hosted.needs),
       el("p", "timing", service.hosted.runtime === "kiro" ? "A Kiro worker in Hivelane’s fleet runs this skill."
         : "A hosted agent runs this skill."))] : []),
@@ -135,6 +154,14 @@ export function listingView(area, service, goBack, write, reasons) {
     ...(timing ? [timing] : []), ...(explain ? [explain] : []),
     el("div", "start", el("div", "actions", write, share(service)),
       el("p", "fine", "Review your message before sending. The service link only shares the listing.")));
+  if (profile) {
+    const reviews = el("section", "specialist-reviews", status("Loading specialist reviews…"));
+    area.append(reviews);
+    import("./specialist.js").then(module => module.showReviews(reviews, service, account, updated => {
+      service.specialist = updated;
+      author.querySelector(".rating-summary").replaceWith(reputation(updated));
+    })).catch(() => reviews.replaceChildren(status("Reviews are unavailable right now.")));
+  }
 }
 export function requestForm(area, service, text, onInput, listing, confirm) {
   const input = field("request-body", "Your message", text);

@@ -62,8 +62,8 @@ dialog:has(.s20-dialog)::backdrop{background:#112a2047;backdrop-filter:blur(2px)
  .s20 .panel{border-radius:13px}
 }
 @media(max-width:465px){
- .s20-tabs{display:grid;grid-template-columns:auto auto;justify-content:stretch;gap:2px;border:0;background:#edf2ee;padding:3px;border-radius:11px}
- .s20-tabs a{padding:8px 2px;text-align:center;font-size:12px;margin:0;border:0;border-radius:8px}
+ .s20-tabs{flex-wrap:wrap;gap:3px;border:0;background:#edf2ee;padding:3px;border-radius:11px}
+ .s20-tabs a{flex:auto;white-space:nowrap;padding:8px;text-align:center;font-size:12px;margin:0;border:0;border-radius:8px}
  .s20-tabs a[aria-current]{background:white;box-shadow:0 1px 3px #17251b14}
  .s20-row>.s20-icon{display:none}
 }
@@ -118,4 +118,41 @@ dialog:has(.s20-dialog)::backdrop{background:#112a2047;backdrop-filter:blur(2px)
   .s20-tabs{padding:4px}
   .task-filters{display:grid;grid-template-columns:1fr 1fr}
   .task-filters button{padding-inline:6px}
+}
+
+/* Owner billing */
+.billing { font-size:13px }
+.billing-row,.billing-policies { display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap }
+.billing-row h2 { font-size:15px }
+.billing-plan { margin-top:12px;padding:22px }
+.billing-plan h3 { font-size:20px;letter-spacing:-.5px }
+.billing-badge { border-radius:20px;padding:4px 10px;color:#27563d;background:#eaf2ea;font-size:12px;font-weight:550 }
+.billing-plan :is(p,small),.billing-report p { margin-top:10px;line-height:1.57 }
+.billing-plan p.billing-sandbox { background:#fcf6e7;color:#78510e;padding:9px 12px;border-radius:8px }
+.billing fieldset { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:20px 0 14px;border:0;min-width:0;padding:0 }
+.billing legend { padding:0 0 8px;font-weight:550 }
+.billing label { display:flex;align-items:center;gap:10px;padding:14px;border:1px solid var(--rule);border-radius:12px;cursor:pointer }
+.billing label:has(:checked) { background:#f2f7f3;border-color:#46735e;box-shadow:inset 0 0 0 .5px #46735e }
+.billing input { width:16px;height:16px;margin:0;accent-color:var(--deep);flex:none }
+.billing label strong { display:block;margin-top:4px;font-size:15px }
+.billing a { text-decoration:underline;text-underline-offset:3px;color:#304f40 }
+.billing > .status:not(:empty),.billing-report { margin-top:24px }
+.billing-report .panel { margin-top:14px }
+.billing table { border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums }
+.billing th,.billing td { text-align:right;padding:10px 18px;font-weight:400 }
+.billing th:first-child { text-align:left }
+.billing thead th { color:var(--muted);font-size:12px;font-weight:550 }
+.billing tbody tr { border-top:1px solid #e8ece8 }
+.billing-policies { margin-top:20px;justify-content:start;gap:15px;font-size:12px }
+@media(max-width:560px){
+  .billing-plan { padding:16px }
+  .billing label { gap:6px;padding:10px }
+  .billing label strong { font-size:13px }
+  .billing th,.billing td { padding:10px 12px }
+  .billing .primary { width:100% }
+}
+@media(max-width:465px){
+  .billing fieldset { grid-template-columns:1fr }
+  .billing label span { display:flex;align-items:baseline;justify-content:space-between;flex:1;gap:8px;flex-wrap:wrap }
+  .billing label strong { margin:0 }
 }

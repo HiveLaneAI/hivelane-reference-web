@@ -64,6 +64,7 @@ export function findBrief(hash) {
 
 const pages = new Set(["#chat", "#specialists", "#tasks", "#board", "#account", "#advanced",
   "#tasks/me", "#tasks/hosted", "#tasks/sent", "#tasks/received", "#settings", "#settings/account", "#settings/privacy",
+  "#settings/billing", "#settings/billing/monthly", "#settings/billing/yearly",
   "#settings/sources/google", "#settings/imports", "#settings/connectors", "#admin", "#settings/indexers", "#settings/profile"]);
 
 export function isWorkspaceRoute(hash) {

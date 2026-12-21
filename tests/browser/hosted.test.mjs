@@ -368,3 +368,74 @@ test("A member cannot fetch or edit admin policy through a bookmarked admin tab"
   assert.ok(await page.locator("#credit-policy-form").isHidden());
   assert.deepEqual(errors, []);
 });
+
+test("The lower rail shows spendable credits and Dashboard leaves accounting to Credits", async t => {
+  const { page, api, state, errors, go } = await browser(t, 1300);
+  api["/api/me"].available_credits = 19.5;
+  state.wallet.available = 19.5;
+  state.wallet.activity = [{id:taskId, side:"preload", channel:"preload", status:"completed",
+    amount:3, title:"Credit top-up", updated_at:42}];
+  await go("agents");
+  const shortcut = page.locator('#personal20 a[href="#credits"]');
+  await shortcut.waitFor();
+  assert.match(await shortcut.innerText(), /19.5/);
+  assert.equal(await page.locator('#rail nav [href="#credits"],#hosted-panel .host-balance').count(),0);
+  assert.ok((await shortcut.boundingBox()).y > page.viewportSize().height * .6);
+  await shortcut.click();
+  await page.getByText(/Paid top-ups are not available yet/).waitFor();
+  await page.getByText("3 credits added",{exact:true}).click();
+  await page.getByText(/added to your balance/).waitFor();
+  assert.equal(await page.locator('#view a[href*="jobs/"]').count(),0);
+  assert.deepEqual(errors, []);
+});
+
+test("Administrators review a deposit before posting it and see the same reference on the receipt", async t => {
+  const { page, api, go, click } = await browser(t, 390);
+  api["/api/admin/access"] = { allowed: true };
+  const deposits=[];
+  api["/api/admin/credits"] = { ...policy, history:[], operator_id:"owner", deposits };
+  await page.route("**/api/admin/credits/deposits", route => {
+    const data = route.request().postDataJSON();
+    deposits.push({...data, operator:"admin",created_at:42});
+    return route.fulfill({json:data});
+  });
+  await go("admin");
+  await click("Credit policy");
+  await page.getByLabel("Recipient User ID").fill("casey");
+  await page.getByLabel("Credits to add").fill("30");
+  await page.getByLabel("Deposit reference").fill("fixture-1234");
+  page.once("dialog", dialog=>dialog.dismiss());
+  await click("Add credits");
+  assert.equal(deposits.length, 0);
+  page.once("dialog", dialog=>dialog.accept());
+  await click("Add credits");
+  await page.locator("#deposit-history").getByText(/fixture-1234/).waitFor();
+  assert.equal(deposits.length,1);
+  assert.equal(deposits[0].credits,30);
+  assert.equal(deposits[0].operator_id,"owner");
+});
+
+for (const route of ["agents", "tasks"]) {
+  test(route + " keeps both the credit shortcut and hosted jobs live after the first snapshot", async t => {
+    const { page, api, state, go, errors } = await browser(t, 1200);
+    api["/api/me"].available_credits = state.wallet.available = 100;
+    state.tasks = [{ id: taskId, title: "First job", price: 1, status: "requested", side: "sell", peer: "Requester" }];
+    const gate = Promise.withResolvers();
+    await page.route("**/api/v1/hosted/events", async request => {
+      await gate.promise;
+      const data = { account_id: state.account_id, revision: state.revision, available_credits: state.wallet.available };
+      await request.fulfill({ contentType: "text/event-stream", body: "data: " + JSON.stringify(data) + "\n\n" });
+    });
+    await go(route);
+    await page.getByText("First job", { exact: true }).waitFor();
+    const amount = page.locator("#rail .credit-amount");
+    assert.equal(await amount.textContent(), "100");
+    state.tasks[0].title = "Updated job";
+    state.wallet.available = 130;
+    state.revision++;
+    gate.resolve();
+    await amount.filter({hasText: "130"}).waitFor();
+    await page.getByText("Updated job", { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  });
+}

@@ -54,12 +54,13 @@ export function serviceCards(services) {
   return services.filter(row => row.active !== 0 && row.active !== false).map(row => ({
     id: row.id, title: row.name, description: row.description,
     provider: row.agent_name, providerId: row.agent_id, tags: row.tags,
-    responseSeconds: row.response_seconds, reasons: [],
+    responseSeconds: row.response_seconds, reasons: [], specialist: row.specialist,
   }));
 }
 
 export function matches(service, query) {
   const term = query.trim().toLowerCase();
-  return !term || [service.title, service.description, service.provider, ...service.tags]
+  return !term || [service.title, service.description, service.provider, ...service.tags,
+    service.specialist?.description, service.specialist?.model, service.specialist?.harness]
     .some(value => value?.toLowerCase().includes(term));
 }
