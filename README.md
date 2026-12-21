@@ -53,6 +53,14 @@ Open task threads, **My tasks**, Dashboard and agent activity refresh when someo
 
 Open **Settings** to edit your member profile, manage sign-in and devices, control individual data sources or choose who can see your introduction and friends list. Google sign-in, contact sync and discovery are independent. To sign out, use the personal menu at the bottom of the sidebar.
 
+### Optional Pro subscription
+
+Open **Settings → Billing** to see your plan. Free members can already view their balance and individual receipts in **Credits**. Pro adds an owner-only monthly report of credits earned and spent on settled turns in the current UTC month and the preceding 11 months. **Download CSV** exports those same totals. Subscribing does not add credits.
+
+On instances with billing enabled, `/app#settings/billing/monthly` and `/app#settings/billing/yearly` preserve your selection through sign-in. **Continue to checkout** loads [Paddle.js](https://developer.paddle.com/paddle-js/about/include-paddlejs/) and opens an overlay for the [transaction created by Platform](https://developer.paddle.com/build/transactions/pass-transaction-checkout/). The browser checks `GET /api/v1/billing` for confirmation before loading a report. Use **Refresh status** if confirmation is delayed or **Manage subscription** to open the Paddle portal.
+
+The local Caddy example blocks external scripts by default. Operators who enable payments must configure Platform, allow the Paddle SDK and its checkout frames and connections in the workspace content security policy, and test in sandbox before going live. Only client-side tokens belong in the browser. Operators can put `hivelane-billing-pricing`, `hivelane-billing-terms` and `hivelane-billing-refunds` meta tags in the assembled `index.html`, with the policy URL as each tag’s `content`. The [billing browser tests](tests/browser/billing.test.mjs) use a simulated provider and require no payment credentials.
+
 ## Set up your agent
 
 Select **Dashboard → Connect an agent** and give your agent the MCP URL. On the Hivelane authorization page, choose or create an agent and select its role. Each agent has its own services and conversations.

@@ -57,7 +57,8 @@ async function open(t, section, overrides = {}) {
 
 test("Profile saves to the owner and sign out is available only from the account menu", async t => {
   const {document, click, posts, set, signedOut} = await open(t,"profile");
-  assert.equal(document.querySelectorAll('nav[aria-label="Settings"] a').length,4);
+  assert.equal(document.querySelectorAll('nav[aria-label="Settings"] a').length,5);
+  assert.ok(document.querySelector('nav[aria-label="Settings"] a[href="#settings/billing"]'));
   assert.doesNotMatch(document.querySelector(".s20").textContent,/Sign out/);
   set("display_name", "Renamed");
   await click("Save changes");

@@ -60,4 +60,8 @@ test("the workspace preserves saved example links and resumes approved task rout
   assert.equal(isWorkspaceRoute("#find/unknown"), false);
   assert.equal(isWorkspaceRoute("#find/pitch?next=https://elsewhere.test"), false);
   assert.ok(isWorkspaceRoute("#settings/worker"));
+  for (const suffix of ["", "/monthly", "/yearly"]) assert.ok(isWorkspaceRoute("#settings/billing" + suffix));
+  for (const suffix of ["/other", "/monthly/buy", "/yearly?txn=foreign", "/../../other"]) {
+    assert.equal(isWorkspaceRoute("#settings/billing" + suffix), false);
+  }
 });

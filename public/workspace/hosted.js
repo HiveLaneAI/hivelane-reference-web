@@ -63,7 +63,8 @@ export function creditPage({ wallet, enabled, policy }, id) {
     el("div", "", el("strong", "", "You earn"),
       el("p", "", credits(policy.skill_reward) + " per hosted skill delivery, " + credits(policy.agent_reward) + " per agent delivery."))));
   page.append(el("p", "hint", "Your available balance excludes pending rewards and reserved credits."),
-    actions(enabled ? newSkill() : null, browse()), el("h2", "subheading", "Activity"));
+    actions(enabled ? newSkill() : null, browse(), link("#settings/billing", "text-link", "Monthly reports", icon("next"))),
+    el("h2", "subheading", "Activity"));
   if (!wallet.activity.length) page.append(el("p", "empty", "When you send or receive a paid request, it will appear here."));
   for (const row of wallet.activity) {
     page.append(link(path("credits", row.id), "task-row host-row",

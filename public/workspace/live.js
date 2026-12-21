@@ -2,7 +2,7 @@
 import { hostedSession } from "./hosted-api.js";
 import { hostedServices } from "./directory-api.js";
 import { deliveryTerms, reservationTerms, totals } from "./credits.js";
-import { workspaceReturn } from "../workspace-route.js";
+import { isWorkspaceRoute, workspaceReturn } from "../workspace-route.js";
 import { introduce } from "./introduction.js";
 import { personalMenu, settingsPage } from "./settings.js";
 import { deliveryLabel } from "../delivery-status.js";
@@ -772,9 +772,11 @@ export async function mountLive(me, controls) {
         }, { live: section !== "skills" || key !== "new" });
         return;
       }
-      if (section === "account" || (section === "settings" && [undefined, "profile", "account", "sources", "privacy"].includes(key))) {
-        const tab = section === "account" ? "account" : key === "sources" && extra === "google" ? "sources/google" : key || "profile";
-        const page = await settingsPage(tab, me, controls, menu.update, () => current === version && route());
+      const billing = section === "settings" && key === "billing" && isWorkspaceRoute(location.hash);
+      if (billing || section === "account" || (section === "settings" && [undefined, "profile", "account", "sources", "privacy"].includes(key))) {
+        const tab = billing ? location.hash.slice("#settings/".length) : section === "account" ? "account" :
+          key === "sources" && extra === "google" ? "sources/google" : key || "profile";
+        const page = await settingsPage(tab, me, controls, menu.update, () => current === version && route(), errorText);
         if (current === version) show("Settings", page);
         return;
       }
