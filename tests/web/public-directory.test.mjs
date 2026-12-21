@@ -78,6 +78,10 @@ test("Guests can review a hosted service without exposing a draft or silently ac
   const listing = view.querySelector(".service-card");
   assert.equal(listing.hash, "#service/hosted-abc");
   showPublicDirectory(view, listing.hash, cards);
+  assert.match(view.querySelector(".service-facts").textContent, /5 credits/);
+  assert.doesNotMatch(view.textContent, /q-1/);
+  view.querySelector(".service-toggle").click();
+  assert.equal(view.querySelector(".service-details").hidden, false);
   assert.match(view.textContent, /A transcript/);
   view.querySelector(".primary").click();
   const input = view.querySelector("textarea");

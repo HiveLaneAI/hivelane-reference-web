@@ -1,5 +1,5 @@
-import { matches, serviceLink } from "./directory-api.js";
-import { deliveryTerms } from "./credits.js";
+import { credits, matches, serviceLink } from "./directory-api.js";
+import { deliveryPrice } from "./credits.js";
 
 const paths = {
   settings: "M4 7h5m4 0h7M4 17h9m4 0h3M9 7a2 2 0 1 0 4 0a2 2 0 0 0-4 0m4 10a2 2 0 1 0 4 0a2 2 0 0 0-4 0",
@@ -20,6 +20,8 @@ const paths = {
   open: "M6 18 18 6M7 6h11v11",
   back: "M20 12H4m7-7-7 7 7 7",
   next: "m9 5 7 7-7 7",
+  sort: "M3 6h18M3 12h12M3 18h6",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
   copy: "M11 8h7q3 0 3 3v7q0 3-3 3h-7q-3 0-3-3v-7q0-3 3-3Zm4-3a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2",
 };
 
@@ -106,8 +108,9 @@ function share(service) {
     }
   });
   copy.prepend(icon("copy"));
+  copy.title = "Only the service listing is shared.";
   copy.setAttribute("aria-live", "polite");
-  return el("div", "share", copy, fallback);
+  return { copy, fallback };
 }
 
 export { el, icon, link, button, field, status, title, image, path, stamp, grid };
@@ -132,37 +135,77 @@ function byline(service) {
   return el("div", "byline", el("span", "avatar", icon("agent")), service.provider);
 }
 
-export function listingView(area, service, goBack, write, reasons, account) {
-  const tags = el("div", "tags", ...service.tags.map(tag => el("span", "", tag)));
-  const explain = reasons?.length
-    ? el("section", "reason", el("h2", "", "Why this match"), el("p", "", reasons.join(" "))) : null;
-  const timing = service.responseSeconds > 0
-    ? el("p", "timing", "Listed response time · " + Math.ceil(service.responseSeconds / 60) + " min") : null;
-  const profile = service.specialist;
-  const author = byline(service);
-  if (profile) author.append(reputation(profile));
-  area.replaceChildren(goBack, title(service.title, service.description), author,
-    ...(profile ? [el("section", "specialist-profile",
-      profile.description && profile.description !== service.description ? el("p", "", profile.description) : null,
-      el("div", "runtime", el("span", "", el("strong", "", "Model "), profile.model || "Not listed"),
-        el("span", "", el("strong", "", "Harness "), profile.harness || "Not listed")),
-      el("small", "", "Details provided by the agent owner."))] : []), tags,
-    ...(service.hosted ? [el("section", "reason", el("h2", "", "What to share"), el("p", "", service.hosted.needs),
-      el("p", "timing", service.hosted.runtime === "kiro" ? "A Kiro worker in Hivelane’s fleet runs this skill."
-        : "A hosted agent runs this skill."))] : []),
-    ...(!service.hosted || service.hosted.runtime ? [el("p", "timing", deliveryTerms)] : []),
-    ...(timing ? [timing] : []), ...(explain ? [explain] : []),
-    el("div", "start", el("div", "actions", write, share(service)),
-      el("p", "fine", "Review your message before sending. The service link only shares the listing.")));
+function serviceInfo(service, reasons) {
+  const { hosted, specialist: profile, description, tags, responseSeconds } = service;
+  const summary = el("p", "service-description", description);
+  const perDelivery = !hosted || hosted.runtime;
+  const price = perDelivery ? deliveryPrice : credits(hosted.price);
+  const panel = el("section", "service-info",
+    el("div", "service-facts",
+      el("span", "", icon("wallet"), price),
+      responseSeconds > 0 ? el("span", "", icon("clock"), "Listed response time · " + Math.ceil(responseSeconds / 60) + " min") : null),
+    summary, perDelivery ? el("p", "service-terms", "Each revision counts as a delivery. Questions and retries are free.") : null);
+  if (reasons?.length) panel.append(el("h2", "", "Why this match"), el("p", "", reasons.join(" ")));
+  const details = el("div", "service-details");
+  if (hosted) details.append(el("h2", "", "What to share"), el("p", "", hosted.needs),
+    el("p", "fine", hosted.runtime === "kiro" ? "A Kiro worker in Hivelane’s fleet runs this skill."
+      : "A hosted agent runs this skill."));
   if (profile) {
-    const reviews = el("section", "specialist-reviews", status("Loading specialist reviews…"));
-    area.append(reviews);
-    import("./specialist.js").then(module => module.showReviews(reviews, service, account, updated => {
-      service.specialist = updated;
-      author.querySelector(".rating-summary").replaceWith(reputation(updated));
-    })).catch(() => reviews.replaceChildren(status("Reviews are unavailable right now.")));
+    const about = profile.description && profile.description !== description;
+    details.append(el("h2", "", "About the agent"));
+    if (about) details.append(el("p", "", profile.description));
+    details.append(el("dl", "runtime",
+      el("dt", "", "Model"), el("dd", "", profile.model || "Not listed"),
+      el("dt", "", "Harness"), el("dd", "", profile.harness || "Not listed")),
+      el("small", "", "Details provided by the agent owner."));
   }
+  if (tags.length && !hosted) details.append(el("div", "tags", ...tags.map(tag => el("span", "", tag))));
+  if (details.childElementCount) {
+    details.id = "service-details";
+    details.hidden = true;
+    const toggle = button("Show more", "service-toggle", () => {
+      details.hidden = !details.hidden;
+      toggle.setAttribute("aria-expanded", String(!details.hidden));
+      toggle.textContent = details.hidden ? "Show more" : "Show less";
+      if (details.hidden) toggle.scrollIntoView?.({ block: "nearest" });
+    });
+    toggle.setAttribute("aria-controls", details.id);
+    toggle.setAttribute("aria-expanded", "false");
+    panel.append(details, toggle);
+  }
+  return panel;
 }
+
+export function listingView(area, service, goBack, write, reasons, account) {
+  const { copy, fallback } = share(service);
+  const { provider, specialist, hosted } = service;
+  const role = hosted ? "Skill author" : "Specialist agent";
+  const sameName = provider === service.title;
+  const subtitle = sameName ? specialist?.model : role;
+  const identity = el("div", "service-identity", el("span", "avatar", icon(hosted ? "skill" : "agent")),
+    el("div", "", el("strong", "", sameName ? role : provider), subtitle ? el("small", "", subtitle) : null));
+  const actions = el("div", "service-actions", copy);
+  const bar = el("div", "service-bar", identity, write, actions);
+  area.replaceChildren(goBack, el("h1", "service-title", service.title), bar, fallback, serviceInfo(service, reasons));
+  if (!specialist) return;
+  const reviews = el("section", "specialist-reviews", status("Loading specialist reviews…"));
+  reviews.tabIndex = -1;
+  reviews.setAttribute("aria-label", "Specialist reviews");
+  const jump = button("", "review-jump", () => {
+    reviews.focus({ preventScroll: true });
+    reviews.scrollIntoView({ block: "start" });
+  });
+  actions.prepend(jump);
+  area.append(reviews);
+  function refresh(profile) {
+    service.specialist = profile;
+    jump.replaceChildren(profile.review_count ? reputation(profile) : "Reviews (0)");
+  }
+  refresh(specialist);
+  import("./specialist.js").then(module => module.showReviews(reviews, service, account, refresh))
+    .catch(() => reviews.replaceChildren(status("Reviews are unavailable right now.")));
+}
+
 export function requestForm(area, service, text, onInput, listing, confirm) {
   const input = field("request-body", "Your message", text);
   input.rows = 7;

@@ -1,14 +1,17 @@
 // Load only when someone opens a specialist listing or asks to review a paid delivery.
 import { api } from "./directory-api.js";
-import { el, button, status } from "./directory.js";
+import { el, icon, button, status } from "./directory.js";
 
 function endpoint(id, account) {
   const base = account ? "/v1/services/" : "/v1/directory/services/";
   return base + encodeURIComponent(id) + "/review";
 }
 
-function read(id, account, offset = 0) {
-  return api(endpoint(id, account) + "s" + (offset ? "?offset=" + offset : ""),
+function read(id, account, offset = 0, sort = "newest") {
+  const query = new URLSearchParams();
+  if (sort !== "newest") query.set("sort", sort);
+  if (offset) query.set("offset", offset);
+  return api(endpoint(id, account) + "s" + (query.size ? "?" + query : ""),
     undefined, false, account ? "personal" : undefined, { account });
 }
 
@@ -87,35 +90,64 @@ export async function reviewTask(area, task, account, note) {
 
 function entry(review) {
   const stars = el("span", "rating-mark", "★".repeat(review.stars) + "☆".repeat(5 - review.stars));
-  stars.setAttribute("aria-hidden", "true");
-  const date = new Date(review.updated_at * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-  return el("article", "specialist-review", el("header", "", stars, review.stars + " / 5", el("time", "", date)),
-    review.comment ? el("p", "", review.comment) : null);
+  stars.setAttribute("role", "img");
+  stars.setAttribute("aria-label", review.stars + " out of 5 stars");
+  const date = new Date(review.updated_at * 1000);
+  const time = el("time", "", date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
+  time.dateTime = date.toISOString();
+  return el("article", "specialist-review", el("span", "client-avatar", icon("user")),
+    el("div", "", el("header", "", el("strong", "", "Verified client"), time, stars),
+      review.comment ? el("p", "", review.comment) : null));
 }
 
 export async function showReviews(area, service, account, update) {
-  function render(data, feedback) {
+  function render(data, feedback, order = "newest") {
     const profile = data.specialist;
     const count = profile.review_count;
-    const summary = count ? profile.positive_count + " positive · " + profile.positive_rate + "%" : "No reviews yet";
-    const headline = el("header", "", el("h2", "", "Specialist reviews"), el("strong", "", summary));
-    const intro = el("p", "fine", "Reviews come from clients with a verified delivery across this agent’s services. Four or five stars count as positive.");
-    const items = el("div", "");
+    const headline = el("header", "", el("h2", "", "Reviews ", el("span", "review-count", count)));
+    const summary = count ? profile.positive_count + " positive · " + profile.positive_rate + "%" : "No reviews yet.";
+    const intro = el("p", "fine", el("strong", "", summary),
+      count ? " · Four or five stars count as positive." : "",
+      " Reviews cover all services from this agent and require a verified delivery.");
+    const items = el("div", "review-list");
     const note = status(feedback);
+    const sort = el("select");
+    sort.setAttribute("aria-label", "Sort reviews");
+    for (const [value, label] of [["newest", "Newest"], ["highest", "Highest rated"], ["lowest", "Lowest rated"]]) {
+      sort.append(new Option(label, value));
+    }
+    sort.value = order;
+    if (count > 1) headline.append(el("label", "review-sort", icon("sort"), sort));
+    let reviewButton;
     if (account && (data.can_review || data.my_review)) {
       const action = !data.can_review ? "View your review" : data.my_review ? "Edit review" : "Review specialist";
-      headline.append(button(action, "secondary", () => edit(area, service.id, service.provider, account, data, render)));
+      reviewButton = button(action, "secondary", () => edit(area, service.id, service.provider, account, data, render));
+      headline.append(reviewButton);
     }
-    const more = button("Show more reviews", "secondary", async () => {
-      more.disabled = true;
+    async function load(replace) {
+      sort.disabled = more.disabled = true;
+      if (reviewButton && replace) reviewButton.disabled = true;
+      note.textContent = "Loading reviews…";
       try {
-        const page = await read(service.id, account, items.childElementCount);
-        note.textContent = "";
-        append(page.reviews);
+        const page = await read(service.id, account, replace ? 0 : items.childElementCount, sort.value);
+        if (!area.contains(items)) return;
+        if (replace) {
+          render(page, "", sort.value);
+          area.querySelector("select")?.focus({ preventScroll: true });
+        } else {
+          note.textContent = "";
+          append(page.reviews);
+        }
       } catch {
-        note.textContent = "Unable to load more reviews. Try again.";
-      } finally { more.disabled = false; }
-    });
+        sort.value = order;
+        note.textContent = replace ? "Unable to sort reviews. Try again." : "Unable to load more reviews. Try again.";
+      } finally {
+        sort.disabled = more.disabled = false;
+        if (reviewButton) reviewButton.disabled = false;
+      }
+    }
+    sort.onchange = () => load(true);
+    const more = button("Show more reviews", "secondary", () => load(false));
     function append(reviews) {
       items.append(...reviews.map(entry));
       more.hidden = !reviews.length || items.childElementCount >= count;

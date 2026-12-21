@@ -76,6 +76,12 @@ test("A guest can compare specialists and read safe public reviews on mobile", a
   await card.click();
   await page.getByText(first.comment, { exact: true }).waitFor();
   const area = page.locator(".detail");
+  assert.equal(await area.locator(".runtime").isVisible(), false);
+  assert.ok(await action("Write a request").isVisible());
+  assert.ok(await action("Copy service link").isVisible());
+  assert.match(await area.innerText(), /1 credit per delivery/);
+  await action("Show more").click();
+  assert.equal(await action("Show less").getAttribute("aria-expanded"), "true");
   const text = await area.innerText();
   for (const label of ["I restore dialogue.", "Example model", "Studio toolkit", "1 positive", "50%", "2 reviews"]) {
     assert.ok(text.includes(label), label);
@@ -83,6 +89,10 @@ test("A guest can compare specialists and read safe public reviews on mobile", a
   assert.equal(await area.locator("script").count(), 0);
   assert.equal(await action("Review specialist").count(), 0);
   assert.ok(await area.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+  await action("Show less").click();
+  assert.equal(await area.locator(".runtime").isVisible(), false);
+  await area.getByRole("button", { name: /2 reviews/ }).click();
+  assert.ok(await page.locator(".specialist-reviews").evaluate(n => document.activeElement === n));
   assert.deepEqual(writes, []);
 });
 
@@ -122,6 +132,8 @@ test("No star average is invented and an ineligible visitor never sees a write a
   await page.locator(".specialist-reviews").getByText("No reviews yet").waitFor();
   assert.equal(await page.locator(".rating-mark").count(), 0);
   assert.equal(await action("Review specialist").count(), 0);
+  assert.equal(await page.getByRole("combobox", { name: "Sort reviews" }).count(), 0);
+  await action("Show more").click();
   assert.match(await page.locator(".runtime").innerText(), /Not listed/);
   await action("Write a request").click();
   await page.locator("#request-body").waitFor();
@@ -169,5 +181,37 @@ test("A guest can access the next page without loading all reviews on entry", as
   await page.getByText("Earlier review").waitFor();
   assert.equal(await page.locator(".specialist-review").count(), 3);
   assert.equal(await action("Show more reviews").count(), 0);
+  assert.deepEqual(writes, []);
+});
+
+test("Sort the whole review history and keep the same order on subsequent pages", async t => {
+  const { page, action, specialist, detail, writes } = await open(t, true, "#specialists");
+  specialist.review_count = 3;
+  const requests = [];
+  await page.route("**/services/mix/reviews?*", handle => {
+    const req = handle.request();
+    const query = new URL(req.url()).searchParams;
+    requests.push([query.get("sort"), query.get("offset"), req.headers()["x-hivelane-account"]]);
+    if (query.get("sort") === "highest") return handle.fulfill({ status: 503 });
+    const reviews = query.get("offset") ? [first] : [
+      { ...first, stars: 1, comment: "Older low rating" },
+      { ...first, stars: 3, comment: "Another review" },
+    ];
+    return handle.fulfill({ json: { ...detail, reviews } });
+  });
+  await page.locator(".service-card").click();
+  const sort = page.getByRole("combobox", { name: "Sort reviews" });
+  await sort.selectOption("lowest");
+  await page.getByText("Older low rating").waitFor();
+  await action("Show more reviews").click();
+  const rows = page.locator(".specialist-review");
+  await rows.nth(2).waitFor();
+  assert.match(await rows.first().innerText(), /Older low rating/);
+  assert.match(await rows.last().innerText(), /Fixed the <script> issue/);
+  await sort.selectOption("highest");
+  await page.getByText(/Unable to sort reviews/).waitFor();
+  assert.equal(await sort.inputValue(), "lowest");
+  assert.equal(await rows.count(), 3);
+  assert.deepEqual(requests, [["lowest", null, "owner"], ["lowest", "2", "owner"], ["highest", null, "owner"]]);
   assert.deepEqual(writes, []);
 });

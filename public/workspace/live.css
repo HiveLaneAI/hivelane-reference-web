@@ -49,7 +49,7 @@ svg { width:17px;height:17px;flex:none;display:block;stroke:currentColor;stroke-
 .recent a { font-size:13px }
 #rail a span,.identity span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 #main { min-width:0;height:100dvh;display:flex;flex-direction:column;outline:none }
-.top,.compose-foot,.actions,.byline,.shortcuts,.card-foot,.thread-top,.identity,.text-link,.back,.start,.heading+.byline {
+.top,.compose-foot,.actions,.byline,.shortcuts,.card-foot,.thread-top,.identity,.text-link,.back,.heading+.byline {
   display:flex;align-items:center;gap:10px;
 }
 #how { font-size:13px;color:var(--muted);padding:7px 10px;border-radius:8px;min-height:36px }
