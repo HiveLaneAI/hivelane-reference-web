@@ -61,7 +61,7 @@ Open the balance above your avatar to see spendable credits, reservations and re
 
 ### Preview credit packs
 
-Open **Credits → View credit packs** at `/app#credits/top-up` or `/app#credits/top-up/zh-CN`. Each link can end in `/starter`, `/standard` or `/plus` to preselect a pack through sign-in. The catalog comes from the authenticated `GET /api/v1/credits/top-ups` endpoint. The preview shows how the selected pack would affect the available balance. It never changes the ledger.
+Open **Credits → View credit packs** at `/app#credits/top-up`. Chinese pricing pages can link directly to `/app#credits/top-up/zh-CN`. The entry link sets the language for the pack preview. The workspace has no page-specific language switch. Each link can end in `/starter`, `/standard` or `/plus` to preselect a pack through sign-in. The catalog comes from the authenticated `GET /api/v1/credits/top-ups` endpoint. The preview shows how the selected pack would affect the available balance. It never changes the ledger.
 
 Real payments stay disabled. Only an explicitly enabled Creem test environment offers a checkout button. Clicking it sends the pack ID and a retry key to `POST /api/v1/credits/top-ups/checkout` in the signed-in account context. Platform creates the hosted checkout and verifies settlement independently. Returning to the browser does not award credits. Never include API keys or webhook secrets in the browser.
 

@@ -79,8 +79,15 @@ async function member(t, { guest = false, width = 1200 } = {}) {
   return { page, state, posts, go, action, event, fits, sdk: () => sdk, reads: () => reads, endpoints };
 }
 
-test("Signed-in credit packs preserve language and selection after login, never taking payment during review", async t => {
+test("Credit pack links preserve locale and selection without a page-only language switch or live payments", async t => {
   const { page, endpoints, posts, fits, sdk } = await member(t, { guest: true, width: 350 });
+  const checkNavigation = async (lang, name) => {
+    const area = page.locator(".credit-packs");
+    assert.equal(await area.getAttribute("lang"), lang);
+    assert.equal(await area.getByRole("link", { name, exact: true }).getAttribute("href"), "#credits");
+    assert.equal(await area.locator("a[hreflang]").count(), 0);
+    assert.equal(await area.getByText(/^(English|简体中文)$/).count(), 0);
+  };
   endpoints["/api/me"].available_credits = 19.5;
   endpoints[topUps] = { provider: "creem", enabled: false, environment: "disabled", packs };
   await page.goto("https://web.test/app#credits/top-up/zh-CN/plus");
@@ -101,8 +108,10 @@ test("Signed-in credit packs preserve language and selection after login, never 
   await page.getByRole("radio", { name: /标准/ }).check();
   assert.match(page.url(), /#credits\/top-up\/zh-CN\/standard$/);
   await fits();
-  await page.getByRole("link", { name: "English" }).click();
+  await checkNavigation("zh-CN", "Credit 明细");
+  await page.goto("https://web.test/app#credits/top-up/standard");
   await page.getByRole("heading", { name: "Top up credits" }).waitFor();
+  await checkNavigation("en", "Credits");
   assert.equal(await page.locator(".credit-packs a[href='/privacy']").count(), 1);
   assert.match(await page.locator(".pack-state").innerText(), /Payments are disabled pending Creem approval.*won’t place an order/);
   assert.ok(await page.getByRole("radio", { name: /Standard.*275/ }).isChecked());
@@ -110,6 +119,7 @@ test("Signed-in credit packs preserve language and selection after login, never 
     assert.ok((await page.locator("#view").innerText()).includes(value), value);
   }
   await page.getByRole("radio", { name: /Starter/ }).check();
+  assert.match(page.url(), /#credits\/top-up\/starter$/);
   assert.match(await page.locator("#view").innerText(), /119.5/);
   await page.setViewportSize({ width: 1250, height: 900 });
   await fits();

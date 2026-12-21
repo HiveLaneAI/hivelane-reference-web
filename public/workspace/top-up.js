@@ -33,12 +33,10 @@ export async function topUpPage(account, hash, { reload, errorText }) {
   const zh = segments[2] === "zh-CN";
   const copy = (en, cn) => zh ? cn : en;
   let selected = segments[zh ? 3 : 2] || "standard";
-  const language = link(url(!zh, selected), "text-link", copy("简体中文", "English"));
-  language.lang = language.hreflang = copy("zh-CN", "en");
   const heading = copy("Top up credits", "充值 Credit");
   const balance = el("strong");
   const area = el("section", "page hosted credit-packs",
-    el("div", "pack-nav", link("#credits", "back", icon("back"), copy("Credits", "Credit 明细")), language),
+    link("#credits", "back", icon("back"), copy("Credits", "Credit 明细")),
     el("div", "pack-heading", title(heading, copy("One-time purchases in USD before tax. No auto-renewal.", "美元一次性充值，价格未含税，不会自动续费。")),
       el("div", "pack-wallet", icon("wallet"), copy("Available", "可用余额"), balance)));
   area.lang = copy("en", "zh-CN");
@@ -74,7 +72,6 @@ export async function topUpPage(account, hash, { reload, errorText }) {
     radio.onchange = () => {
       selected = id;
       history.replaceState(null, "", url(zh, id));
-      language.href = url(!zh, id);
       summarize();
       message.textContent = "";
     };

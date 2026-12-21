@@ -104,11 +104,10 @@
 
 /* One-time credit packs. The selected pack and its price are visible before checkout. */
 .credit-packs { font-variant-numeric:tabular-nums }
-.pack-nav,.pack-heading,.pack-summary,.pack-price {
+.pack-heading,.pack-summary,.pack-price {
   display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
 }
-.pack-nav { margin-bottom:19px }
-.pack-nav .back { margin:0 }
+.credit-packs > .back { margin-bottom:19px }
 .pack-heading { margin-bottom:24px }
 .pack-heading p { font-size:13.5px }
 .pack-wallet { display:flex;align-items:center;gap:7px;font-size:13px;color:#765315;
@@ -147,7 +146,7 @@
   .pack-price small { font-size:11px }
 }
 @media(max-width:540px){
-  .pack-nav { margin-bottom:12px }
+  .credit-packs > .back { margin-bottom:12px }
   .pack-heading { margin-bottom:18px }
   .pack-heading h1 { font-size:23px }
   .pack-wallet { font-size:12.5px;padding:5px 10px }
