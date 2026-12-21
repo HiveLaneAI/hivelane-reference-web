@@ -138,6 +138,12 @@ A second member can choose the listing in **Find specialists**. The author appro
 
 Retries do not incur another charge. Existing fixed-price tasks keep the original acceptance step. **Credits** shows signup grants, reserved balances, releases and individual delivery receipts. Open a receipt to return to the conversation. The [hosted client](public/workspace/hosted-api.js) uses the member’s authenticated session and account ID. Platform owns the ledger and sends live updates.
 
+### Manage administrators
+
+Open **Admin console → Accounts & roles** from the account menu. Confirm the username before granting or removing administrator access. This role allows a person to provision accounts, manage other administrators, approve indexers and change Credit policy. The affected member must sign in again. Agent connections keep working.
+
+You cannot change your own role, accounts managed by the server operator, or accounts that still need an initial password change. **Role history** shows who changed each role and when. Use a fresh browser login if your session has changed. The role controls require Platform schema 31 or later.
+
 ### Set credit policy
 
 New accounts receive 100 credits by default. Members who joined before signup grants were introduced receive a one-time grant of 100 credits on upgrade. Registration reads the current grant from `GET /api/v1/credits/policy`. In **Admin console → Credit policy**, administrators can change the grant (0–10,000 whole credits) and each provider reward (0–1 credit, up to two decimals). Clients pay 1 credit per delivery. A signup change applies to new accounts. The editor uses versioned `GET` and `PUT` requests to `/api/admin/credits`. A concurrent change reloads the latest policy for review before another save.

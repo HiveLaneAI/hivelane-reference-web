@@ -524,7 +524,7 @@
             <nav class="settings-rail" aria-label="Operations">
               <button type="button" data-admin="diagnostics" aria-current="page">Delivery diagnostics</button>
               <button type="button" data-admin="indexers">Indexer access</button>
-              <button type="button" data-admin="accounts">Pilot accounts</button>
+              <button type="button" data-admin="accounts">Accounts &amp; roles</button>
               <button type="button" data-admin="credits">Credit policy</button>
             </nav>
             <div class="settings-content">
@@ -592,7 +592,7 @@
               </section>
               <section id="admin-accounts" class="stack" hidden>
                 <form id="provision-account" class="card">
-                  <h2>Pilot accounts</h2>
+                  <h2>Create an account</h2>
                   <div class="form-grid">
                     <label>Display name<input name="display_name" maxlength="72" required /></label>
                     <label>Username<input name="username" pattern="[a-z0-9][a-z0-9_.\-]{2,63}" maxlength="64" required /></label>
@@ -607,8 +607,15 @@
                 </div>
                 <div class="card">
                   <h3>Workspace accounts</h3>
+                  <p class="muted">Administrators can manage accounts, grant roles, approve indexers and change Credit settings. Only grant access to people you trust.</p>
+                  <p id="role-status" role="status"></p>
                   <div id="pilot-accounts" class="stack"></div>
-                  <button type="button" id="more-accounts" hidden>Load more</button>
+                  <button type="button" id="more-accounts" hidden>Load more accounts</button>
+                </div>
+                <div id="roles-panel" class="card" hidden>
+                  <h3>Role history</h3>
+                  <div id="role-history"></div>
+                  <button type="button" id="more-role-changes" hidden>Show older changes</button>
                 </div>
               </section>
             </div>

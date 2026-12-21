@@ -113,19 +113,110 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
     result.hidden = false;
   }
 
+  let generation = 0;
+  let moreHistory;
+  let loadedPages = 0;
+  function clearAccounts() {
+    generation++;
+    loadedPages = 0;
+    next = 0;
+    moreHistory = 0;
+    $("more-accounts").hidden = $("more-role-changes").hidden = true;
+    $("pilot-accounts").replaceChildren();
+    $("role-history").replaceChildren();
+    $("role-status").textContent = "";
+    $("roles-panel").hidden = true;
+  }
+
+  async function roleRequest(path, method, body) {
+    try {
+      return await api(path, method, body);
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) {
+        clear();
+        $("role-status").textContent = "Sign in again to manage account roles.";
+      }
+      throw error;
+    }
+  }
+
+  async function changeRole(account, operatorId, page) {
+    const grant = account.role === "member";
+    const action = grant ? "Grant administrator access to" : "Remove administrator access from";
+    if (page !== generation || !window.confirm(action + " @" + account.username +
+      "? They will need to sign in again. Their connected agents will keep working.")) return;
+    const role = grant ? "administrator" : "member";
+    let message;
+    try {
+      await roleRequest("/admin/accounts/" + encodeURIComponent(account.account_id) + "/role", "PUT",
+        { operator_id: operatorId, username: account.username, role, role_version: account.role_version });
+      message = "@" + account.username + (grant ? " is now an administrator." : " is now a member.");
+    } catch (error) {
+      if (page !== generation) return;
+      if (error.status !== 409 && error.status !== 404) throw error;
+      message = "The account changed. Review the refreshed roles before trying again.";
+    }
+    if (page !== generation) return;
+    const pages = loadedPages;
+    clearAccounts();
+    const refresh = generation;
+    $("role-status").textContent = message;
+    for (let i = 0; i < pages && next !== null && refresh === generation; i++) {
+      await loadAccounts();
+    }
+  }
+
+  let historyRequest = 0;
+  async function loadHistory(reset = false) {
+    const page = generation;
+    const request = ++historyRequest;
+    const offset = reset ? 0 : moreHistory;
+    const data = await roleRequest("/admin/role-changes?offset=" + offset);
+    if (page !== generation || request !== historyRequest) return;
+    const list = $("role-history");
+    if (reset) list.replaceChildren();
+    for (const entry of data.changes) {
+      const event = entry.role === "administrator" ? " granted admin access to " : " removed admin access from ";
+      list.append(node("p", "@" + entry.operator_username + event + "@" + entry.username +
+        " · " + new Date(entry.changed_at * 1000).toLocaleString(), "muted"));
+    }
+    if (!list.childElementCount) list.append(node("p", "No role changes yet.", "muted"));
+    moreHistory = data.next_offset;
+    $("more-role-changes").hidden = moreHistory === null;
+  }
+
   async function loadAccounts() {
-    const data = await api("/admin/accounts?offset=" + next);
+    const page = generation;
+    const offset = next;
+    const data = await roleRequest("/admin/accounts?offset=" + offset);
+    if (page !== generation || next !== offset) return;
+    loadedPages++;
     const list = $("pilot-accounts");
-    if (next === 0) list.replaceChildren();
+    if (!offset) list.replaceChildren();
     for (const account of data.accounts) {
       const item = node("div", undefined, "settings-item");
       item.append(node("strong", account.display_name),
-        node("p", `@${account.username} · ${account.agents} active Agents`, "muted"));
+        node("p", "@" + account.username + " · " + account.agents + " active agents", "muted"));
+      if (data.operator_id) {
+        const role = account.role === "administrator" ? "Administrator" : "Member";
+        const reason = account.configured_admin ? "Set by the server operator" :
+          account.account_id === data.operator_id ? "Your account" :
+          account.must_change_password ? "Waiting for initial password change" : "";
+        item.append(node("p", reason ? role + " · " + reason : role));
+        if (account.can_change_role) {
+          item.append(button(account.role === "member" ? "Grant admin" : "Remove admin",
+            () => changeRole(account, data.operator_id, page)));
+        }
+      }
       list.append(item);
     }
-    if (!list.childElementCount) list.append(node("p", "There are no pilot accounts.", "muted"));
+    if (!list.childElementCount) list.append(node("p", "No accounts yet.", "muted"));
     next = data.next_offset;
     $("more-accounts").hidden = next === null;
+    if (!offset && data.operator_id) {
+      $("roles-panel").hidden = false;
+      await loadHistory(true);
+    }
   }
 
   async function loadHosts() {
@@ -146,6 +237,7 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
 
   async function open(section) {
     notice();
+    clearAccounts();
     for (const button of document.querySelectorAll("[data-admin]")) {
       if (button.dataset.admin === section) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
@@ -153,10 +245,7 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
     }
     if (section === "indexers") await loadHosts();
     if (section === "credits") await loadPolicy();
-    if (section === "accounts") {
-      next = 0;
-      await loadAccounts();
-    }
+    if (section === "accounts") await loadAccounts();
   }
 
   for (const button of document.querySelectorAll("[data-admin]")) {
@@ -174,13 +263,14 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
     $("provision-account").reset();
     $("pilot-initial-password").value = result.initial_password;
     $("pilot-credentials").hidden = false;
-    next = 0;
+    clearAccounts();
     await loadAccounts();
     notice("Pilot account created.");
   });
   $("refresh-delivery-summary").onclick = () => run(deliverySummary, $("refresh-delivery-summary"));
   $("last-failed").onclick = () => run(() => findDelivery(), $("last-failed"));
   $("more-accounts").onclick = () => run(loadAccounts, $("more-accounts"));
+  $("more-role-changes").onclick = () => run(() => loadHistory(), $("more-role-changes"));
   function clearPassword() {
     $("pilot-initial-password").value = "";
     $("pilot-credentials").hidden = true;
@@ -188,6 +278,7 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
   $("clear-pilot-credentials").onclick = clearPassword;
 
   function clear() {
+    clearAccounts();
     summaryRequest++;
     policyRequest++;
     policyVersion = undefined;
