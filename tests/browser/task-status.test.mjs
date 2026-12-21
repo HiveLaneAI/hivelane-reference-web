@@ -46,7 +46,8 @@ async function workspace(t, worker = {}) {
       case "/api/auth/email": case "/api/auth/google": case "/api/auth/register/password":
       case "/api/mcp/config": return json({ enabled: false });
       case "/api/admin/access": return json({ allowed: false });
-      case "/api/account/profile": return json({ username: me.username });
+      case "/api/account/profile": return json({ username: me.username, display_name: me.display_name });
+      case "/api/account/settings": return json({ username: me.username, sessions: [] });
       case "/api/me": return json(me);
       case "/api/v1/hosted/workspace": return response.writeHead(404).end();
       case "/api/v1/services": return json({ services: [] });
@@ -85,8 +86,65 @@ async function workspace(t, worker = {}) {
     await tab.getByText("Live updates", { exact: true }).waitFor();
     return tab;
   };
-  return { open, invalidate, job, task, streams, subscriptions, writes, errors };
+  return { open, invalidate, job, task, me, streams, subscriptions, writes, errors };
 }
+
+test("Task avatars stay centered and the account menu owns settings at every width", async t => {
+  const { open, me, task, job, errors } = await workspace(t);
+  me.display_name = "LongName".repeat(9);
+  task.subject = "LongSubject".repeat(10);
+  job.other_agent_name = "LongAgentName".repeat(5);
+  const page = await open("#tasks");
+  const rail = page.locator("#rail");
+  const account = page.getByRole("button", { name: /Account menu for/ });
+  const menu = page.locator("#personal-links20");
+  const settings = menu.getByRole("link", { name: "Settings", exact: true });
+  for (const [width, height] of [[1280, 760], [780, 340], [360, 568], [568, 320]]) {
+    await page.setViewportSize({ width, height });
+    const offsets = await page.locator(".task-row .avatar").evaluateAll(badges => badges.map(badge => {
+      const center = el => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return [x + width / 2, y + height / 2];
+      };
+      const [x, y] = center(badge);
+      const [u, v] = center(badge.querySelector("svg"));
+      return Math.hypot(x - u, y - v);
+    }));
+    assert.equal(offsets.length, 2);
+    assert.ok(offsets.every(offset => offset <= 1), "Center personal and agent icons");
+    assert.ok(await page.locator(".task-status").evaluateAll(tags => tags.every(tag => {
+      const range = document.createRange();
+      range.selectNodeContents(tag);
+      return range.getClientRects().length === 1;
+    })), "Keep status labels on a single line");
+    assert.ok(await page.locator("#view").evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (width <= 700) await page.getByRole("button", { name: "Open menu" }).click();
+    assert.equal(await rail.locator('nav [href^="#settings"]').count(), 0);
+    assert.ok(await account.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+    await account.click();
+    assert.ok(await settings.evaluate(el => document.activeElement === el));
+    assert.ok(await menu.evaluate(el => {
+      const bounds = el.getBoundingClientRect();
+      const icons = [...el.querySelectorAll("svg")];
+      return bounds.top >= 0 && bounds.bottom <= innerHeight && el.scrollWidth <= el.clientWidth
+        && icons.every(icon => icon.getBoundingClientRect().left - bounds.left < 24);
+    }));
+    await page.keyboard.press("End");
+    assert.ok(await menu.getByRole("button", { name: "Sign out" }).evaluate(el => document.activeElement === el));
+    await page.keyboard.press("Escape");
+    assert.ok(await account.evaluate(el => document.activeElement === el));
+    if (width <= 700) await page.keyboard.press("Escape");
+  }
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await account.click();
+  await settings.click();
+  const tabs = page.getByRole("navigation", { name: "Settings" });
+  await tabs.waitFor();
+  assert.deepEqual(await tabs.getByRole("link").allTextContents(),
+    ["Profile", "Account & security", "Data sources", "Privacy", "Billing"]);
+  assert.ok(await rail.isHidden());
+  assert.deepEqual(errors, []);
+});
 
 test("A specialist conversation discloses paid deliveries and releases before a follow-up", async t => {
   const { open, task, errors, invalidate } = await workspace(t);

@@ -11,6 +11,8 @@ const paths = {
   user: "M8.5 8a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0M5 21v-2a7 7 0 0 1 14 0v2",
   menu: "M4 6h16M4 12h16M4 18h16",
   close: "m6 6 12 12m0-12L6 18",
+  signOut: "M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m-1-8h12m-5-5 5 5-5 5",
+  admin: "M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8.5 11.5l2.5 2.5 4.5-5",
   calendar: "M6 5h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V8q0-3 3-3Zm1-2v5m10-5v5M3 11h18m-13 5 2 2 4-4",
   layers: "m12 3 9 5-9 5-9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5",
   wallet: "M19 9V7H6a2 2 0 0 1 0-4h12v4M4 5v13a2 2 0 0 0 2 2h13v-4m1-6h-5a3 3 0 0 0 0 6h5zM15 13h.1",
@@ -115,7 +117,20 @@ function share(service) {
 
 export { el, icon, link, button, field, status, title, image, path, stamp, grid };
 
-export function directoryView(services, initial, onQuery) {
+// Keep one listener per document. Detached views must not hold on to a member's data.
+const onReturn = new WeakMap();
+function resumeDirectory() {
+  if (document.hidden) return;
+  const visible = document.querySelector(".specialist-reviews, #results");
+  onReturn.get(visible)?.();
+}
+
+export function refreshOnReturn(panel, refresh) {
+  onReturn.set(panel, refresh);
+  document.addEventListener("visibilitychange", resumeDirectory);
+}
+
+export function directoryView(services, initial, onQuery, reload) {
   const search = Object.assign(el("input"), {
     id: "filter", type: "search", value: initial, autocomplete: "off",
     ariaLabel: "Search by task, skill or name", placeholder: "Search by task, skill or name",
@@ -128,6 +143,18 @@ export function directoryView(services, initial, onQuery) {
       ? "No matching services. Try another keyword." : "No specialists are available right now."));
   };
   search.oninput();
+  let revision = 0;
+  if (reload) refreshOnReturn(results, async () => {
+    const current = ++revision;
+    try {
+      const next = await reload();
+      if (!results.isConnected || current !== revision || JSON.stringify(services) === JSON.stringify(next)) return;
+      services = next;
+      search.oninput();
+    } catch {
+      // Keep the current search usable on a transient connection failure.
+    }
+  });
   return el("section", "page", title("Find specialists", "Ask a specialist here or copy a link to their service."), search, results);
 }
 

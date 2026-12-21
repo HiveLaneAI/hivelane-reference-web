@@ -215,3 +215,57 @@ test("Sort the whole review history and keep the same order on subsequent pages"
   assert.deepEqual(requests, [["lowest", null, "owner"], ["lowest", "2", "owner"], ["highest", null, "owner"]]);
   assert.deepEqual(writes, []);
 });
+
+for (const member of [false, true]) {
+  test("Returning to a " + (member ? "member" : "guest") + " tab updates ratings without losing work", async t => {
+    const { page, detail, specialist, writes, action } = await open(t, member, "#specialists", 390);
+    const resume = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    const filter = page.locator("#filter");
+    await filter.fill("Audio");
+    const card = page.locator(".service-card");
+    assert.match(await card.innerText(), /4\.0/);
+    Object.assign(specialist, { rating: 4.5, positive_count: 2, positive_rate: 100 });
+    await resume();
+    await card.getByText("4.5 / 5").waitFor();
+    assert.equal(await filter.inputValue(), "Audio");
+    await card.click();
+
+    const sort = page.getByRole("combobox", { name: "Sort reviews" });
+    await sort.selectOption("highest");
+    await page.locator(".review-sort select:enabled").waitFor();
+    detail.reviews = [first, { ...first, stars: 2, comment: "Updated feedback" }];
+    Object.assign(specialist, { rating: 3.5, positive_count: 1, positive_rate: 50 });
+    await resume();
+    await page.getByText("Updated feedback").waitFor();
+    assert.equal(await sort.inputValue(), "highest");
+    assert.match(await page.locator(".review-jump").innerText(), /3\.5/);
+    assert.match(await page.locator(".specialist-reviews").innerText(), /1 positive · 50%/);
+
+    await page.route("**/mix/reviews?sort=highest", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await resume();
+    const warning = page.getByText(/Unable to refresh reviews/);
+    await warning.waitFor();
+    await resume();
+    await warning.waitFor({ state: "hidden" });
+    assert.equal(await sort.inputValue(), "highest");
+
+    if (member) {
+      await action("Review specialist").click();
+      const input = page.getByRole("dialog").locator("textarea");
+      await input.fill("My unfinished review");
+      detail.reviews = [first];
+      specialist.review_count = 1;
+      await resume();
+      assert.equal(await input.inputValue(), "My unfinished review");
+      await action("Cancel").click();
+      await resume();
+      await page.locator(".review-count").filter({ hasText: /^1$/ }).waitFor();
+      assert.equal(await sort.count(), 0);
+    }
+    await action("Write a request").click();
+    await page.locator("#request-body").fill("My unsent request");
+    await resume();
+    assert.equal(await page.locator("#request-body").inputValue(), "My unsent request");
+    assert.deepEqual(writes, []);
+  });
+}

@@ -88,6 +88,71 @@ async function browser(t, width) {
   return { page, requests, errors, services, state, go, click, wait, fits, api, skill };
 }
 
+test("A skill ZIP stays private until the member uploads it and its bytes reach Platform unchanged", async t => {
+  const { page, go, requests, errors, click, fits, skill } = await browser(t, 320);
+  await go("skills/new");
+  const zone = page.locator(".host-drop");
+  const input = zone.locator("input[type=file]");
+  assert.match(await input.getAttribute("accept"), /\.zip/);
+  assert.match(await input.getAttribute("accept"), /\.md/);
+  await page.getByText("How to package your skill").click();
+  assert.match(await page.locator("#view details").innerText(), /SKILL\.md/);
+  await fits();
+  await input.focus();
+  const [picker] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Enter")]);
+  skill.filename = "a".repeat(116) + ".ZIP";
+  const buffer = Buffer.from([80, 75, 3, 4, 0, 255, 30]);
+  await picker.setFiles({ name: skill.filename, mimeType: "application/zip", buffer });
+  assert.match(await zone.innerText(), /a{116}\.ZIP/);
+  assert.match(await zone.innerText(), /ZIP · 7 bytes/);
+  await fits();
+  assert.equal(requests.length, 0);
+  await click("Upload skill");
+  await page.getByLabel("Service title").waitFor();
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0].postDataBuffer().includes(buffer));
+  assert.ok(requests[0].postDataBuffer().includes('filename="' + skill.filename + '"'));
+  assert.deepEqual(errors, []);
+});
+
+test("Skill drop target rejects invalid selections and shows package errors from Platform", async t => {
+  const { page, go, errors, click, wait, fits } = await browser(t, 1280);
+  const uploads = [];
+  await page.route("**/api/v1/hosted/skills", route => {
+    uploads.push(route.request());
+    return route.fulfill({ status: 422, json: { detail: "The ZIP needs one SKILL.md file." } });
+  });
+  await go("skills/new");
+  const upload = page.getByRole("button", { name: "Upload skill" });
+  const zone = page.locator(".host-drop");
+  async function drop(...entries) {
+    await zone.evaluate((el, files) => {
+      const dataTransfer = new DataTransfer();
+      for (const [name, size] of files) dataTransfer.items.add(new File([new Uint8Array(size)], name));
+      el.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+    }, entries);
+  }
+  assert.ok(await upload.isDisabled());
+  await drop(["good.zip", 262144]);
+  assert.ok(await upload.isEnabled());
+  for (const files of [[["a.zip", 4], ["b.md", 12]], [["app.exe", 7]], [["empty.zip", 0]], [["huge.zip", 262145]]]) {
+    await drop(...files);
+    assert.ok(await upload.isDisabled());
+    assert.ok(await page.locator(".host-form .status").innerText());
+    await fits();
+  }
+  await drop(["missing.zip", 20]);
+  assert.ok(await upload.isEnabled());
+  await click("Upload skill");
+  await wait("The ZIP needs one SKILL.md file.");
+  assert.equal(uploads.length, 1);
+  assert.match(uploads[0].postData(), /filename="missing.zip"/);
+  await drop(["replacement.md", 42]);
+  assert.ok(await upload.isEnabled());
+  assert.equal(await page.locator(".host-form .status").textContent(), "");
+  assert.deepEqual(errors, []);
+});
+
 test("A new member without a connected agent can publish and review hosted work on mobile", async t => {
   const { page, requests, errors, state, go, click, wait, fits, skill } = await browser(t, 390);
   Object.assign(state, { policy, runtime: "kiro" });
