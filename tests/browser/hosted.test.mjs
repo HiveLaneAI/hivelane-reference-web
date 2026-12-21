@@ -90,16 +90,22 @@ async function browser(t, width) {
 
 test("A skill ZIP stays private until the member uploads it and its bytes reach Platform unchanged", async t => {
   const { page, go, requests, errors, click, fits, skill } = await browser(t, 320);
-  await go("skills/new");
   const zone = page.locator(".host-drop");
   const input = zone.locator("input[type=file]");
-  assert.match(await input.getAttribute("accept"), /\.zip/);
-  assert.match(await input.getAttribute("accept"), /\.md/);
-  await page.getByText("How to package your skill").click();
-  assert.match(await page.locator("#view details").innerText(), /SKILL\.md/);
-  await fits();
-  await input.focus();
-  const [picker] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Enter")]);
+  async function openWithKeyboard() {
+    await go("skills/new");
+    assert.match(await input.getAttribute("accept"), /\.zip/);
+    assert.match(await input.getAttribute("accept"), /\.md/);
+    await page.getByText("How to package your skill").click();
+    assert.match(await page.locator("#view details").innerText(), /SKILL\.md/);
+    await fits();
+    await input.focus();
+    assert.ok(await input.evaluate(element => document.activeElement === element));
+    await page.keyboard.press("Enter");
+  }
+  // Playwright enables native dialog interception asynchronously on the first listener.
+  const [picker] = await Promise.all([page.waitForEvent("filechooser"), openWithKeyboard()]);
+  assert.equal(await picker.element().evaluate(element => element.closest(".host-drop") !== null), true);
   skill.filename = "a".repeat(116) + ".ZIP";
   const buffer = Buffer.from([80, 75, 3, 4, 0, 255, 30]);
   await picker.setFiles({ name: skill.filename, mimeType: "application/zip", buffer });
