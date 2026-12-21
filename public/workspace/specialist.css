@@ -1,25 +1,80 @@
-.rating-summary,.specialist-profile,.specialist-review header {font-size:13px;color:var(--muted)}
-.rating-summary,.specialist-reviews>header,.specialist-review header,.runtime {display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.rating-summary strong,.specialist-reviews>header>strong {color:var(--deep)}
+.rating-summary,.service-bar,.service-identity,.service-actions,.service-facts,.service-facts span,
+.specialist-reviews>header,.specialist-review header,.review-sort {
+  display:flex;align-items:center;gap:7px;flex-wrap:wrap
+}
+.rating-summary,.service-identity small,.service-details small,.specialist-review time {font-size:13px;color:var(--muted)}
+.rating-summary strong,.specialist-reviews .fine strong {color:var(--deep)}
 .rating-mark,.rating-selection {color:#926606}
 .service-card .rating-summary {font-size:12px}
-.detail>.byline {flex-wrap:wrap;font-weight:550}
-.detail>.byline .rating-summary {margin-left:auto;font-weight:400}
-.specialist-profile {margin-top:10px}
-.specialist-profile p,.specialist-review p {white-space:pre-wrap;overflow-wrap:anywhere}
-.runtime {column-gap:22px;margin-top:8px}
-.runtime strong {color:var(--deep)}
-.specialist-profile small {display:block;font-size:12px;margin-top:3px}
-.specialist-reviews {margin-top:30px}
-.specialist-reviews>header {gap:10px 15px;margin-bottom:7px}
-.specialist-reviews>header>strong {font-size:13px;font-variant-numeric:tabular-nums}
+
+.detail:has(>.service-title) {width:min(100%,840px);max-width:840px}
+.service-title[tabindex="-1"]:focus {outline:none}
+.service-bar {margin:16px 0;gap:12px 20px}
+.service-identity {flex-wrap:nowrap;gap:11px;min-width:0}
+.service-identity .avatar {width:42px;height:42px;background:#faeed3;color:#7c570d}
+.service-identity .avatar svg,#directory .service-identity .avatar svg {width:23px;height:23px}
+.service-identity strong {font-size:15px}
+.service-identity small,.service-details small {display:block;font-size:12px;margin-top:2px}
+.service-actions {margin-left:auto;gap:8px}
+.service-bar .primary,.service-bar .secondary,.review-jump,.specialist-reviews .secondary {
+  padding:8px 15px;border-radius:24px;min-height:38px;font-size:13px;font-weight:550
+}
+.service-bar .secondary,.review-jump {background:#edf0ed;border:0;color:var(--deep)}
+.review-jump .rating-summary {font-weight:400}
+.review-jump:hover,.service-bar .secondary:hover {background:#e1e7e2}
+.detail>.manual {margin:0 0 16px;font-size:13px}
+.service-info {background:#f0f3f0;border-radius:15px;padding:17px 20px;font-size:14px}
+.service-info p {white-space:pre-wrap;line-height:1.65}
+.service-info .service-terms {margin-top:8px;font-size:13px}
+.service-info .service-description,#directory .service-info .service-description {color:var(--ink)}
+.service-facts {gap:6px 18px;margin-bottom:9px;font-size:13px;font-weight:550}
+.service-facts span {flex-wrap:nowrap}
+.service-info:has(.service-details[hidden]) .service-description {
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden
+}
+.service-info h2,#directory .service-info h2 {margin:20px 0 6px;font-size:14px}
+.runtime {display:grid;grid-template-columns:auto 1fr;gap:6px 20px;margin:12px 0 8px;font-size:13px}
+.runtime dt {font-weight:550}
+.runtime dd {margin:0}
+.service-details .tags {margin-bottom:0}
+.service-details .tags span {background:#e3eae4}
+.service-toggle {padding:8px 0;margin:5px 0 -6px;color:var(--deep);font-size:13px;font-weight:600}
+.service-toggle:hover {text-decoration:underline}
+.specialist-reviews {margin-top:26px;scroll-margin-top:20px;outline-offset:5px}
+.specialist-reviews>header {gap:8px 20px;margin-bottom:6px}
+.specialist-reviews h2,#directory .specialist-reviews h2 {font-size:18px}
+.review-count {color:var(--muted);font-weight:400}
+.review-sort {gap:3px;cursor:pointer}
+.review-sort select {
+  font:inherit;font-size:13px;font-weight:500;min-height:34px;cursor:pointer;
+  color:var(--deep);border:0;background:transparent;field-sizing:content
+}
 .specialist-reviews>header button {margin-left:auto}
-.specialist-reviews>.fine {max-width:72ch;margin-bottom:16px}
+.specialist-reviews>.fine {margin-bottom:8px}
 .specialist-reviews .status,.rating-dialog .status {margin-top:10px}
-.specialist-review {padding:15px 0;border-top:1px solid var(--rule)}
-.specialist-review .rating-mark {font-size:16px;letter-spacing:.08em}
-.specialist-review time {margin-left:auto;font-size:12px}
-.specialist-review p {margin-top:5px;font-size:14px}
+.specialist-review {display:flex;gap:13px;padding:18px 0}
+.client-avatar {flex:none;width:35px;height:35px;display:grid;place-items:center;border-radius:50%;background:#e7ede9;color:#4f685c}
+.specialist-review header {font-size:13px;gap:5px 11px}
+.specialist-review time {font-size:12px}
+.specialist-review .rating-mark {font-size:15px;letter-spacing:.07em}
+.specialist-review p,#directory .specialist-review p {margin-top:5px;font-size:14px;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:900px) {
+  .service-actions {margin-left:0}
+}
+@media(max-width:560px) {
+  .service-identity {flex:1}
+  .service-actions {width:100%}
+  .service-actions>* {flex:1 1 auto;padding-inline:9px;min-height:40px}
+  .service-actions .rating-summary {justify-content:center}
+  .service-bar {gap:12px}
+  .service-info {padding:14px 15px}
+  .specialist-review {gap:10px}
+  .specialist-review .rating-mark {flex-basis:100%}
+}
+@media(max-width:370px) {
+  .service-actions .secondary svg,#directory .service-actions .secondary svg {display:none}
+  .service-actions .rating-summary {gap:4px;font-size:12px}
+}
 .rating-dialog {box-sizing:border-box;width:min(440px,94vw);margin:auto;padding:22px;color:var(--ink);border:1px solid var(--rule);border-radius:18px;overflow-wrap:anywhere}
 .rating-dialog::backdrop {background:#12251d55}
 .rating-dialog h2 {font-size:19px}
@@ -34,7 +89,6 @@
 .rating-scale label:has(:focus-visible) {outline:2px solid var(--gold);border-radius:6px}
 .rating-selection {margin-left:10px;vertical-align:5px;font-variant-numeric:tabular-nums}
 @media(max-width:500px) {
-  .detail>.byline .rating-summary {flex-basis:100%}
   .rating-dialog textarea {font-size:16px}
   .rating-dialog .text-link {margin-left:0}
   .specialist-reviews>header button {margin-left:0}

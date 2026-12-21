@@ -1,7 +1,8 @@
 import { credits } from "./directory-api.js";
 
 export const topUpNotice = "Payments are disabled pending Creem approval. Previewing a pack won’t place an order.";
-export const deliveryTerms = "1 credit per delivery, including each revision. Questions and retries are free.";
+export const deliveryPrice = "1 credit per delivery";
+export const deliveryTerms = deliveryPrice + ", including each revision. Questions and retries are free.";
 export const reservationTerms = "We reserve 1 credit when you send. A question releases it. A delivery spends it.";
 
 export function earnings(policy, kind) {

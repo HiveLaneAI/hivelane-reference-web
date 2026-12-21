@@ -9,7 +9,7 @@
 #directory :is(p,.status) {color:var(--muted)}
 #directory :is(.fine,.status,.timing) {font-size:13px}
 #directory :is(.status,.tags):empty {display:none}
-#directory :is(.actions,.byline,.card-foot,.back,.start) {display:flex;align-items:center;gap:10px}
+#directory :is(.actions,.byline,.card-foot,.back) {display:flex;align-items:center;gap:10px}
 #directory .card-foot {justify-content:space-between}
 #directory .back {gap:6px;color:var(--muted);font-size:13px;min-height:34px}
 #directory .back:hover {text-decoration:underline}
@@ -24,7 +24,7 @@
 .detail h1 { font-size:27px }
 .detail .heading p { font-size:15px;line-height:1.65 }
 .back { margin-bottom:20px;width:fit-content }
-.actions,.start,.setup { flex-wrap:wrap }
+.actions,.setup { flex-wrap:wrap }
 .actions { margin-top:18px }
 .primary,.secondary {
   display:inline-flex;align-items:center;justify-content:center;gap:7px;
@@ -34,10 +34,8 @@
 .secondary { border:1px solid #d6deda;color:var(--deep);background:white }
 .primary:hover:not(:disabled) { background:#335244 }
 .secondary:hover:not(:disabled),.task-row:hover { background:#f0f3ef }
-.setup,.empty,.start,.reason { margin-top:24px;padding:18px;border-radius:14px;background:#edf2ed }
+.setup,.empty,.reason { margin-top:24px;padding:18px;border-radius:14px;background:#edf2ed }
 .setup { display:flex;gap:14px;align-items:center;justify-content:space-between }
-.start { flex-direction:column;align-items:flex-start }
-.start .actions { margin-top:0 }
 .manual { display:block;margin-top:12px }
 .manual input { margin-top:6px }
 .tiles { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(256px,100%),1fr));gap:14px;margin:20px 0 }
@@ -59,7 +57,4 @@
   #directory {padding-inline:15px}
   #directory :is(#filter,.write textarea) {font-size:16px}
   .page {padding-top:18px}
-}
-@media(max-width:540px) {
-  .start .actions,.start .actions>*,.share button {width:100%}
 }
