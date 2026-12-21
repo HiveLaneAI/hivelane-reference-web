@@ -30,7 +30,7 @@ export async function mountLive(me, controls) {
   const hosted = hostedSession(me.account_id);
   const dashboard = document.getElementById("hosted-panel");
   const hostStatus = status();
-  let hostedView, stopHosted, readyVersion;
+  let hostedView, stopHosted, readyVersion, topUp;
   const richText = createRichTextRenderer(window);
   let workspace, match, stopStream, taskView, directoryQuery = "";
   let version = 0, inboxVersion = 0, sending = false;
@@ -52,6 +52,8 @@ export async function mountLive(me, controls) {
   menu.footer.prepend(wallet);
   function updateWallet(value) {
     if (!Number.isFinite(value)) return;
+    me.available_credits = value;
+    topUp?.updateBalance(value);
     amount.textContent = value.toLocaleString("en-US", { maximumFractionDigits: 2 });
     wallet.setAttribute("aria-label", "Credits · " + amount.textContent + " available");
     wallet.title = amount.textContent + " available credits. View your activity.";
@@ -757,6 +759,7 @@ export async function mountLive(me, controls) {
     if (!view.isConnected) return;
     const current = ++version;
     how.hidden = true;
+    topUp = null;
     hostedView = null;
     if (dashboard) dashboard.hidden = true;
     taskView = null;
@@ -777,6 +780,15 @@ export async function mountLive(me, controls) {
     view.replaceChildren(status("Loading…"));
     const hooks = { api: hosted, username: me.username, errorText, drafts, reload: () => current === version && route() };
     try {
+      if (section === "credits" && key === "top-up" && isWorkspaceRoute(location.hash)) {
+        const { topUpPage } = await import("./top-up.js");
+        if (current !== version) return;
+        const page = await topUpPage(me.account_id, location.hash, hooks);
+        if (current !== version) return;
+        topUp = page;
+        page.updateBalance(me.available_credits);
+        return show(page.heading, page.area);
+      }
       if (["skills", "credits", "jobs"].includes(section) && workspaceReturn("#workspace/" + location.hash.slice(1))) {
         const { jobView, creditPage, skillsPage, skillPage, uploadPage } = await import("./hosted.js");
         if (current !== version) return;

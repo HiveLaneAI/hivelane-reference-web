@@ -1,6 +1,6 @@
 import { el, icon, link, path, stamp, button, field, status, title, listingView, requestForm, takeDraft } from "./directory.js";
 import { credits, hostedServices } from "./directory-api.js";
-import { deliveryTerms, earnings, receipt, reservationTerms, totals } from "./credits.js";
+import { deliveryTerms, earnings, receipt, reservationTerms, topUpNotice, totals } from "./credits.js";
 
 const labels = {
   held: "Reserved", released: "Released",
@@ -38,7 +38,7 @@ function balance(wallet) {
     metric("Earned", wallet.earned), metric("Spent", wallet.spent));
 }
 
-const channel = row => ({ skill: "Hosted skill", agent: "Agent", signup: "Signup", preload: "Top-up" })[row.channel] || "Task";
+const channel = row => ({ skill: "Hosted skill", agent: "Agent", signup: "Signup", preload: "Top-up", creem: "Test top-up" })[row.channel] || "Task";
 
 export function creditPage({ wallet, enabled, policy }, id) {
   const page = el("section", "page hosted");
@@ -64,8 +64,8 @@ export function creditPage({ wallet, enabled, policy }, id) {
       el("p", "", credits(policy.skill_reward) + " per hosted skill delivery, " + credits(policy.agent_reward) + " per agent delivery."))));
   page.append(el("p", "hint", "Your available balance excludes pending rewards and reserved credits."),
     el("div", "credit-funding", el("div", "", el("strong", "", "Add credits"),
-      el("p", "", "Paid top-ups are not available yet. You can earn credits by completing work or use credits added by an administrator.")),
-      link("#settings/billing", "text-link", "Billing", icon("next"))),
+      el("p", "", topUpNotice)),
+      link("#credits/top-up", "text-link", "View credit packs", icon("next"))),
     actions(enabled ? newSkill() : null, more("#agents", "Manage agents"), browse()),
     el("h2", "subheading", "Activity"));
   if (!wallet.activity.length) page.append(el("p", "empty", "When you send or receive a paid request, it will appear here."));

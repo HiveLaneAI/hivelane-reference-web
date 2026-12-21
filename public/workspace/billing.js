@@ -1,22 +1,11 @@
 import { button, el, link, status } from "./directory.js";
 import { api } from "./directory-api.js";
+import { topUpNotice } from "./credits.js";
+import { policies } from "./billing-links.js";
 import { checkoutClient, portalUrl } from "./paddle.js";
 
 const labels = { free: "Free", active: "Active", paused: "Paused", past_due: "Payment failed", canceled: "Canceled" };
 const cycles = { monthly: "month", yearly: "year" };
-
-function policies() {
-  const group = el("div", "billing-policies");
-  for (const [name, label] of [["pricing", "Pricing"], ["terms", "Terms"], ["refunds", "Refund policy"]]) {
-    const value = document.querySelector('meta[name="hivelane-billing-' + name + '"]')?.content;
-    if (value && URL.canParse(value, location.origin)) {
-      const url = new URL(value, location.origin);
-      if (url.protocol === "https:" || url.origin === location.origin) group.append(link(url.href, "", label));
-    }
-  }
-  group.append(link("/privacy", "", "Privacy policy"));
-  return group;
-}
 
 function exportReport(rows) {
   const csv = ["Month (UTC),Earned,Spent", ...rows.map(r => [r.month, r.earned, r.spent].join(","))];
@@ -165,6 +154,12 @@ export async function billingPage(account, intent, errorText) {
     if (data.environment === "sandbox" && data.enabled) {
       card.append(el("p", "billing-sandbox", "Sandbox · Test payments only. No real charges."));
     }
+    if (buying && !available && !pending && !data.can_manage) {
+      card.append(el("p", "", topUpNotice),
+        el("div", "actions", link("#credits/top-up", "primary", "View credit packs"), link("#credits", "s20-action", "View credit activity")));
+      lock(false);
+      return;
+    }
     if (buying) {
       card.append(el("p", "", "Free includes your credit balance and receipts. With Pro, compare credits earned and spent each month and download a CSV. Reports cover this month and the previous 11 months in UTC."));
       const options = el("fieldset", "", el("legend", "", "Billing cycle"));
@@ -181,9 +176,7 @@ export async function billingPage(account, intent, errorText) {
         card.append(options, el("p", "", "Renews automatically until canceled. Paddle shows applicable taxes before you pay."),
           el("div", "actions", submit, pending ? button("Discard checkout", "s20-action", discard) : null));
       } else {
-        card.append(el("p", "billing-sandbox", "Checkout is unavailable. Paid subscriptions and card top-ups are not open yet. No payment will be taken."));
-        if (plans.length) card.append(el("p", "", "Pro preview · " +
-          plans.map(p => "$" + p.amount_usd + " USD / " + cycles[p.interval]).join(" or ")));
+        card.append(el("p", "billing-sandbox", "Checkout is unavailable. No payment will be taken."));
         if (pending) card.append(button("Discard checkout", "s20-action", discard));
       }
     } else {

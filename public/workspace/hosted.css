@@ -101,3 +101,59 @@
   flex-wrap:wrap; gap:12px; background:#eff3ee; padding:15px 18px; border-radius:13px; font-size:14px }
 .credit-funding>div { flex:1 1 300px }
 .credit-funding p { font-size:13px; margin:5px 0 0 }
+
+/* One-time credit packs. The selected pack and its price are visible before checkout. */
+.credit-packs { font-variant-numeric:tabular-nums }
+.pack-nav,.pack-heading,.pack-summary,.pack-price {
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+}
+.pack-nav { margin-bottom:19px }
+.pack-nav .back { margin:0 }
+.pack-heading { margin-bottom:24px }
+.pack-heading p { font-size:13.5px }
+.pack-wallet { display:flex;align-items:center;gap:7px;font-size:13px;color:#765315;
+  padding:8px 13px;border-radius:11px;background:#fbf2db }
+.pack-wallet strong { font-size:17px;letter-spacing:-.02em }
+.pack-options { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;border:0;min-width:0;padding:0;margin:0 }
+.pack-options legend { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%) }
+.pack { display:grid;grid-template-columns:1fr auto;align-items:center;gap:20px 7px;min-width:0;
+  border:1px solid var(--rule);border-radius:15px;padding:18px;background:#fff;cursor:pointer }
+.pack:hover { border-color:#92ab9e }
+.pack:has(:checked) { background:#eff5f1;border-color:#38634e;box-shadow:inset 0 0 0 1px #38634e }
+.pack input { width:16px;height:16px;margin:0;padding:0;accent-color:var(--deep) }
+.pack-name { display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;font-weight:550 }
+.pack-badge { font-size:11px;font-weight:500;color:#795314;background:#f7e8bc;border-radius:6px;padding:2px 6px }
+.pack-quantity,.pack-price { grid-column:1/-1 }
+.pack-quantity { font-size:14px;color:var(--muted) }
+.pack-quantity strong { font-size:30px;letter-spacing:-.035em;color:var(--ink) }
+.pack-price { border-top:1px solid #dde5df;padding-top:14px;gap:4px 9px }
+.pack-price strong { font-size:16px }
+.pack-summary { margin-top:20px;padding:19px 20px;border-radius:14px;background:#f1f2ef }
+.pack-summary strong { font-size:16px }
+.pack-summary p { margin-top:3px;font-size:13px }
+.pack-summary button:disabled { color:#535d58;background:#e1e6e1;opacity:1;cursor:not-allowed }
+.pack-state { margin:12px 0 0;font-size:13px }
+.credit-packs .credit-rates { padding-top:22px;border-top:1px solid var(--rule);gap:16px 32px }
+.credit-packs .credit-rates a { color:var(--deep);width:fit-content;margin-top:3px;font-weight:500 }
+.credit-packs .billing-policies a { color:var(--muted);text-decoration:underline;text-underline-offset:3px }
+@media(min-width:701px) and (max-width:980px), (max-width:685px){
+  .pack-options { grid-template-columns:minmax(0,1fr);gap:9px }
+  .pack { grid-template-columns:auto minmax(0,1fr) auto;gap:5px 12px;padding:13px 15px;border-radius:12px }
+  .pack input { grid-area:1/1/3/2 }
+  .pack-name { grid-area:1/2/2/3;font-size:13px;gap:4px 6px }
+  .pack-quantity { grid-area:2/2/3/3;font-size:13px }
+  .pack-quantity strong { font-size:21px }
+  .pack-price { grid-area:1/3/3/4;flex-direction:column;align-items:flex-end;border:none;padding:0 }
+  .pack-price small { font-size:11px }
+}
+@media(max-width:540px){
+  .pack-nav { margin-bottom:12px }
+  .pack-heading { margin-bottom:18px }
+  .pack-heading h1 { font-size:23px }
+  .pack-wallet { font-size:12.5px;padding:5px 10px }
+  .pack-wallet strong { font-size:15px }
+  .pack-summary { margin-top:14px;padding:15px;gap:12px }
+  .pack-summary button { width:100%;min-height:44px }
+  .credit-packs .billing-policies { margin-top:10px }
+  .credit-packs .billing-policies a { display:flex;align-items:center;min-height:44px }
+}

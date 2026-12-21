@@ -7,6 +7,12 @@ import { chromium } from "playwright";
 const root = fileURLToPath(new URL("../../public/", import.meta.url));
 const plans = [{ interval: "monthly", amount_usd: 10 }, { interval: "yearly", amount_usd: 100 }];
 const transaction = "txn_01h0j589qt1nee24210teqtz57";
+const topUps = "/api/v1/credits/top-ups";
+const packs = [
+  { id: "starter", price_cents: 1000, credits: 100, currency: "USD" },
+  { id: "standard", price_cents: 2500, credits: 275, currency: "USD" },
+  { id: "plus", price_cents: 5000, credits: 600, currency: "USD" },
+];
 const months = Array.from({ length: 12 }, (_, i) => ({
   month: "2026-" + String(12 - i).padStart(2, "0"), earned: i ? 0 : 0.9, spent: 1,
 }));
@@ -54,7 +60,7 @@ async function member(t, { guest = false, width = 1200 } = {}) {
     if (origin !== "https://web.test") { errors.push(origin); return route.abort(); }
     if (pathname === "/app" || pathname === "/sign-in") return route.fulfill({ path: resolve(root, "index.html") });
     if (pathname.startsWith("/assets/")) return route.fulfill({ path: resolve(root, pathname.slice(8)) });
-    if (pathname.startsWith("/api/v1/billing")) {
+    if (pathname.startsWith("/api/v1/billing") || pathname.startsWith(topUps)) {
       const headers = req.headers();
       if (headers["x-hivelane-account"] !== "owner" || headers["x-hivelane-client"] !== "browser" ||
           "x-hivelane-actor" in headers) errors.push("Incorrect owner scope");
@@ -72,6 +78,116 @@ async function member(t, { guest = false, width = 1200 } = {}) {
   t.after(() => assert.deepEqual(errors, []));
   return { page, state, posts, go, action, event, fits, sdk: () => sdk, reads: () => reads, endpoints };
 }
+
+test("Signed-in credit packs preserve language and selection after login, never taking payment during review", async t => {
+  const { page, endpoints, posts, fits, sdk } = await member(t, { guest: true, width: 350 });
+  endpoints["/api/me"].available_credits = 19.5;
+  endpoints[topUps] = { provider: "creem", enabled: false, environment: "disabled", packs };
+  await page.goto("https://web.test/app#credits/top-up/zh-CN/plus");
+  await page.evaluate(() => {
+    document.head.append(Object.assign(document.createElement("meta"), {
+      name: "hivelane-billing-privacy-zh-CN", content: "https://site.test/zh/privacy/",
+    }));
+  });
+  await page.locator("#login-form [name=username]").fill("member");
+  await page.locator("#login-form [name=password]").fill("fictional");
+  await page.locator("#login-submit").click();
+  await page.getByRole("heading", { name: "充值 Credit" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "隐私政策" }).getAttribute("href"), "https://site.test/zh/privacy/");
+  assert.ok(await page.getByRole("radio", { name: /进阶.*600/ }).isChecked());
+  assert.match(await page.locator("#view").innerText(), /19.5/);
+  assert.match(await page.locator(".pack-state").innerText(), /Creem 审核通过前暂不开放付款.*不会下单或扣款/);
+  assert.ok(await page.getByRole("button", { name: "暂未开放付款" }).isDisabled());
+  await page.getByRole("radio", { name: /标准/ }).check();
+  assert.match(page.url(), /#credits\/top-up\/zh-CN\/standard$/);
+  await fits();
+  await page.getByRole("link", { name: "English" }).click();
+  await page.getByRole("heading", { name: "Top up credits" }).waitFor();
+  assert.equal(await page.locator(".credit-packs a[href='/privacy']").count(), 1);
+  assert.match(await page.locator(".pack-state").innerText(), /Payments are disabled pending Creem approval.*won’t place an order/);
+  assert.ok(await page.getByRole("radio", { name: /Standard.*275/ }).isChecked());
+  for (const value of ["$10", "$25", "$50", "9.09¢", "8.33¢", "before tax", "No auto-renewal"]) {
+    assert.ok((await page.locator("#view").innerText()).includes(value), value);
+  }
+  await page.getByRole("radio", { name: /Starter/ }).check();
+  assert.match(await page.locator("#view").innerText(), /119.5/);
+  await page.setViewportSize({ width: 1250, height: 900 });
+  await fits();
+  // An accidental removal of the button's disabled attribute alone cannot send a request.
+  await page.getByRole("button", { name: "Payments unavailable" }).evaluate(b => { b.disabled = false; b.click(); });
+  assert.equal(sdk(), 0);
+  assert.deepEqual(posts, []);
+});
+
+test("Credit packs fail closed on a production flag or incomplete catalog", async t => {
+  const { page, endpoints, posts } = await member(t);
+  endpoints[topUps] = { provider: "creem", enabled: true, environment: "production", packs };
+  await page.goto("https://web.test/app#credits/top-up");
+  await page.getByRole("heading", { name: "Top up credits" }).waitFor();
+  assert.ok(await page.getByRole("button", { name: "Payments unavailable" }).isDisabled());
+  Object.assign(endpoints[topUps], { environment: "test", packs: [packs[0], packs[0], packs[2]] });
+  await page.reload();
+  await page.getByText(/Credit packs are unavailable/).waitFor();
+  assert.equal(await page.getByRole("button", { name: /checkout/i }).count(), 0);
+  assert.deepEqual(posts, []);
+});
+
+test("Only a wallet update changes available credits. A return URL or local selection has no effect", async t => {
+  const { page, endpoints, posts } = await member(t);
+  endpoints["/api/me"].available_credits = 100;
+  endpoints[topUps] = { provider: "creem", enabled: false, environment: "disabled", packs };
+  const update = Promise.withResolvers();
+  await page.route("**/api/v1/hosted/events", async route => {
+    await update.promise;
+    await route.fulfill({ contentType: "text/event-stream", body: 'data: {"account_id":"owner","revision":2,"available_credits":101.4}\n\n' });
+  });
+  await page.goto("https://web.test/app?checkout_id=untrusted&status=paid#credits/top-up");
+  await page.locator(".pack-wallet").waitFor();
+  assert.equal(await page.locator(".pack-wallet strong").innerText(), "100");
+  await page.getByRole("radio", { name: /Plus/ }).check();
+  assert.equal(await page.locator(".pack-wallet strong").innerText(), "100");
+  update.resolve();
+  await page.getByText(/Balance after top-up · 701\.4 credits/).waitFor();
+  assert.equal(await page.locator(".pack-wallet strong").innerText(), "101.4");
+  assert.ok(await page.getByRole("radio", { name: /Plus/ }).isChecked());
+  assert.deepEqual(posts, []);
+});
+
+test("A changed account retires the entire top-up view before checkout", async t => {
+  const { page, endpoints, action } = await member(t);
+  endpoints[topUps] = { provider: "creem", enabled: true, environment: "test", packs };
+  await page.route("**/api/v1/credits/top-ups/checkout", route =>
+    route.fulfill({ status: 409, json: { detail: "Account changed. Reload before continuing." } }));
+  await page.goto("https://web.test/app#credits/top-up");
+  await action("Open test checkout").click();
+  await page.getByText("Your session changed", { exact: true }).waitFor();
+  assert.equal(await page.locator(".pack-options").count(), 0);
+});
+
+test("Creem test checkout pins the owner, retries with one key, and validates the hosted URL", async t => {
+  const { page, endpoints, posts, action, sdk } = await member(t);
+  endpoints[topUps] = { provider: "creem", enabled: true, environment: "test", packs };
+  endpoints[topUps + "/checkout"] = { checkout_url: "https://checkout.creem.io.invalid/ch_12345678" };
+  await page.goto("https://web.test/app#credits/top-up/starter");
+  const pay = action("Open test checkout");
+  await pay.waitFor();
+  assert.match(await page.locator(".pack-state").innerText(), /Creem test mode/);
+  assert.deepEqual(posts, []);
+  await pay.click();
+  await page.getByText(/Could not open test checkout/).waitFor();
+  assert.equal(posts[0][0], topUps + "/checkout");
+  const { request_id } = posts[0][1];
+  assert.match(request_id, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(posts[0][1], { pack_id: "starter", request_id });
+  const destination = "https://checkout.creem.io/ch_1234567890";
+  endpoints[topUps + "/checkout"].checkout_url = destination;
+  await page.route(destination, route => route.fulfill({ body: "Test only" }));
+  await pay.click();
+  await page.waitForURL(destination);
+  assert.deepEqual(posts[1], posts[0]);
+  assert.equal(posts.length, 2);
+  assert.equal(sdk(), 0);
+});
 
 test("Billing preserves yearly intent through sign-in. Only the server can unlock the report", async t => {
   const { page, state, go, action, event, posts, fits, sdk } = await member(t, { guest: true, width: 350 });
@@ -118,8 +234,12 @@ test("Billing handles disabled, pending, past due, paused, cancellation and port
   const { page, state, go, action, posts, fits, sdk, endpoints } = await member(t);
   Object.assign(state, { enabled: false, client_token: null });
   await go("/monthly");
-  await page.getByText(/Checkout is unavailable/).waitFor();
+  await page.getByRole("link", { name: "View credit packs" }).waitFor();
+  assert.match(await page.locator(".billing-plan").innerText(), /Payments are disabled pending Creem approval.*won’t place an order/);
   assert.equal(await action("Continue to checkout").count(), 0);
+  assert.doesNotMatch(await page.locator("#view").innerText(), /Pro preview|Upgrade to Pro|USD \/ (month|year)/);
+  assert.equal(await page.getByRole("link", { name: "View credit packs" }).getAttribute("href"), "#credits/top-up");
+  assert.deepEqual(posts, []);
   assert.equal(sdk(), 0);
   Object.assign(state, { enabled: true, client_token: "test_public", interval: "yearly", status: "pending" });
   await go();

@@ -15,5 +15,5 @@ jobs:
       - name: Verify Web contracts and credit receipts
         run: npm test
       - run: npx playwright install --with-deps --only-shell chromium
-      - name: Test browser journeys including signup, credit policy, paid deliveries and Pro subscriptions
+      - name: Test signup, credit packs, Creem payment gates, paid deliveries and Pro subscriptions
         run: npm run test:browser
