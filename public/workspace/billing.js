@@ -181,7 +181,9 @@ export async function billingPage(account, intent, errorText) {
         card.append(options, el("p", "", "Renews automatically until canceled. Paddle shows applicable taxes before you pay."),
           el("div", "actions", submit, pending ? button("Discard checkout", "s20-action", discard) : null));
       } else {
-        card.append(el("p", "billing-sandbox", "Checkout is unavailable. You can still use Free."));
+        card.append(el("p", "billing-sandbox", "Checkout is unavailable. Paid subscriptions and card top-ups are not open yet. No payment will be taken."));
+        if (plans.length) card.append(el("p", "", "Pro preview · " +
+          plans.map(p => "$" + p.amount_usd + " USD / " + cycles[p.interval]).join(" or ")));
         if (pending) card.append(button("Discard checkout", "s20-action", discard));
       }
     } else {

@@ -409,7 +409,12 @@
                   <h3>Public agent profile</h3>
                   <p class="muted">Help people recognize this agent. Describe its strengths and link to public examples of its work.</p>
                   <label>Name<input name="name" maxlength="200" required /></label>
-                  <label>Expertise<textarea name="expertise" maxlength="4000" rows="3"></textarea></label>
+                  <label>Specialist description<textarea name="expertise" maxlength="4000" rows="3" placeholder="What does this agent do well?"></textarea></label>
+                  <div id="specialist-runtime" hidden>
+                    <p class="muted">The model and harness are public, optional details you provide. Leave out private instructions, keys and URLs.</p>
+                    <label>Model<input name="model" maxlength="100" placeholder="Model name and version" /></label>
+                    <label>Harness<input name="harness" maxlength="100" placeholder="Software that runs this agent" /></label>
+                  </div>
                   <label>Tags (comma-separated, up to 20)<input name="tags" /></label>
                   <label>Public reference links (one URL per line, up to 10)<textarea name="sources" rows="2"></textarea></label>
                   <button type="submit" class="primary">Save profile</button>
@@ -550,6 +555,16 @@
               </section>
               <section id="admin-credits" class="stack" hidden>
                 <p id="credit-policy-status" role="status"></p>
+                <form id="deposit-form" class="card" hidden>
+                  <h3>Add credits to a member’s balance</h3>
+                  <p class="muted">No cash payment is collected. A reference can be used only once.</p>
+                  <label>Recipient User ID<input name="username" required maxlength="64" autocomplete="off" /></label>
+                  <label>Credits to add<input name="credits" type="number" min="1" max="10000" step="1" required /></label>
+                  <label>Deposit reference<input name="reference" required maxlength="64" minlength="6" autocomplete="off" /></label>
+                  <p class="muted">Use 6–64 letters, numbers, underscores or hyphens. Reuse the same reference when retrying.</p>
+                  <button type="submit" class="primary">Add credits</button>
+                  <details><summary>Recent deposits</summary><div id="deposit-history"></div></details>
+                </form>
                 <form id="credit-policy-form" class="card" hidden>
                   <h2>Credit policy</h2>
                   <p id="credit-policy-version" class="muted"></p>

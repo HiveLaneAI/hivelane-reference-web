@@ -1,0 +1,41 @@
+.rating-summary,.specialist-profile,.specialist-review header {font-size:13px;color:var(--muted)}
+.rating-summary,.specialist-reviews>header,.specialist-review header,.runtime {display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.rating-summary strong,.specialist-reviews>header>strong {color:var(--deep)}
+.rating-mark,.rating-selection {color:#926606}
+.service-card .rating-summary {font-size:12px}
+.detail>.byline {flex-wrap:wrap;font-weight:550}
+.detail>.byline .rating-summary {margin-left:auto;font-weight:400}
+.specialist-profile {margin-top:10px}
+.specialist-profile p,.specialist-review p {white-space:pre-wrap;overflow-wrap:anywhere}
+.runtime {column-gap:22px;margin-top:8px}
+.runtime strong {color:var(--deep)}
+.specialist-profile small {display:block;font-size:12px;margin-top:3px}
+.specialist-reviews {margin-top:30px}
+.specialist-reviews>header {gap:10px 15px;margin-bottom:7px}
+.specialist-reviews>header>strong {font-size:13px;font-variant-numeric:tabular-nums}
+.specialist-reviews>header button {margin-left:auto}
+.specialist-reviews>.fine {max-width:72ch;margin-bottom:16px}
+.specialist-reviews .status,.rating-dialog .status {margin-top:10px}
+.specialist-review {padding:15px 0;border-top:1px solid var(--rule)}
+.specialist-review .rating-mark {font-size:16px;letter-spacing:.08em}
+.specialist-review time {margin-left:auto;font-size:12px}
+.specialist-review p {margin-top:5px;font-size:14px}
+.rating-dialog {box-sizing:border-box;width:min(440px,94vw);margin:auto;padding:22px;color:var(--ink);border:1px solid var(--rule);border-radius:18px;overflow-wrap:anywhere}
+.rating-dialog::backdrop {background:#12251d55}
+.rating-dialog h2 {font-size:19px}
+.rating-dialog p {font-size:13px;margin-top:8px}
+.rating-dialog textarea {margin-top:5px;resize:vertical}
+.rating-dialog .text-link {margin-left:auto;color:#89402e}
+.rating-scale {margin:18px 0 12px;padding:0;border:none;min-width:0}
+.rating-scale legend {padding:0}
+.rating-scale label {display:inline-grid;position:relative;place-items:center;width:38px;height:44px;font-size:28px;color:#bec7c0}
+.rating-scale input {position:absolute;inset:0;margin:0;padding:0;height:100%;width:100%;opacity:0;cursor:pointer}
+.rating-scale label:has(:checked),.rating-scale label:has(~ label :checked) {color:#a06d00}
+.rating-scale label:has(:focus-visible) {outline:2px solid var(--gold);border-radius:6px}
+.rating-selection {margin-left:10px;vertical-align:5px;font-variant-numeric:tabular-nums}
+@media(max-width:500px) {
+  .detail>.byline .rating-summary {flex-basis:100%}
+  .rating-dialog textarea {font-size:16px}
+  .rating-dialog .text-link {margin-left:0}
+  .specialist-reviews>header button {margin-left:0}
+}

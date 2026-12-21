@@ -7,9 +7,34 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
   let policyRequest = 0;
   let policyVersion;
   const policyForm = $("credit-policy-form");
+  const depositForm = $("deposit-form");
+  let operator;
+  form("deposit-form", async values => {
+    if (!operator || depositForm.hidden || !depositForm.reportValidity()) return;
+    const data = { username: values.username.trim(), credits: Number(values.credits),
+      reference: values.reference.trim(), operator_id: operator };
+    if (!window.confirm("Add " + data.credits + " credits to @" + data.username + "? This deposit is permanent.")) return;
+    const request = ++policyRequest;
+    const receipt = await api("/admin/credits/deposits", "POST", data);
+    if (request !== policyRequest) return;
+    depositForm.reset();
+    await loadPolicy("Deposit " + receipt.reference + " recorded for @" + receipt.username + " · " + receipt.credits + " credits.");
+    depositForm.querySelector("details").open = true;
+  });
   const fields = ["signup_credits", "skill_reward", "agent_reward"];
 
   function showPolicy(data, message) {
+    if (data.operator_id) {
+      operator = data.operator_id;
+      const rows = $("deposit-history");
+      rows.replaceChildren();
+      for (const d of data.deposits || []) {
+        rows.append(node("p", "@" + d.username + " · +" + d.credits + " · " + d.reference +
+          " · " + new Date(d.created_at * 1000).toLocaleString() + " · @" + d.operator, "muted"));
+      }
+      if (!rows.childElementCount) rows.append(node("p", "No deposits yet.", "muted"));
+      depositForm.hidden = false;
+    }
     policyVersion = data.version;
     for (const key of fields) policyForm.elements[key].value = data[key];
     $("credit-policy-version").textContent = "Version " + data.version;
@@ -166,6 +191,10 @@ export function createAdmin({ $, api, node, button, form, run, notice }) {
     summaryRequest++;
     policyRequest++;
     policyVersion = undefined;
+    operator = undefined;
+    depositForm.hidden = true;
+    depositForm.reset();
+    $("deposit-history").replaceChildren();
     policyForm.reset();
     policyForm.hidden = true;
     $("credit-policy-history").replaceChildren();

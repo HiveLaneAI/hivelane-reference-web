@@ -22,6 +22,9 @@ export function totals(billing, seller) {
 export function receipt(row) {
   const sell = row.side === "sell";
   const amount = credits(row.amount ?? row.price);
+  if (row.channel === "preload") return {
+    label: amount + " added", detail: "An administrator added to your balance. These credits can only be used on this platform.",
+  };
   if (row.channel === "signup") return {
     label: amount + " added", detail: "You can spend this one-time grant on specialist services.",
   };

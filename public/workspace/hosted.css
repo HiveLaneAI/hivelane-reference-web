@@ -88,3 +88,16 @@
 }
 .credit-rates { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:16px;margin-top:22px }
 .credit-rates p { color:var(--muted);font-size:13px;line-height:1.55;margin:5px 0 0 }
+
+#rail #personal20 { margin-top:auto; flex:none }
+#rail .credit-shortcut { font-size:13px; color:var(--deep); margin-bottom:3px }
+#rail .credit-shortcut>svg { color:#926811 }
+#rail .credit-amount {
+  margin-left:auto; padding:3px 9px; border-radius:10px; background:#f6ecd4;
+  font-size:13px; font-weight:550; font-variant-numeric:tabular-nums; color:#714e08;
+}
+#rail .credit-amount:empty { display:none }
+.credit-funding { display:flex; align-items:center; justify-content:space-between;
+  flex-wrap:wrap; gap:12px; background:#eff3ee; padding:15px 18px; border-radius:13px; font-size:14px }
+.credit-funding>div { flex:1 1 300px }
+.credit-funding p { font-size:13px; margin:5px 0 0 }

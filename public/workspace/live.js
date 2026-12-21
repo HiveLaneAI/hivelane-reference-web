@@ -47,6 +47,16 @@ export async function mountLive(me, controls) {
   const drafts = new Map();
   const recent = el("div", "recent-list");
   const menu = personalMenu(me, controls);
+  const amount = el("strong", "credit-amount");
+  const wallet = link("#credits", "credit-shortcut", icon("wallet"), el("span", "", "Credits"), amount);
+  menu.footer.prepend(wallet);
+  function updateWallet(value) {
+    if (!Number.isFinite(value)) return;
+    amount.textContent = value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    wallet.setAttribute("aria-label", "Credits · " + amount.textContent + " available");
+    wallet.title = amount.textContent + " available credits. View your activity.";
+  }
+  updateWallet(me.available_credits);
   const rail = Object.assign(el("aside"), { id: "rail" });
   const panel = Object.assign(el("main"), { id: "main", tabIndex: -1 });
   const view = Object.assign(el("div", "view"), { id: "view" });
@@ -67,7 +77,6 @@ export async function mountLive(me, controls) {
     link("#board", "", icon("layers"), "Request board"),
     link("#agents", "", icon("agent"), "Dashboard"),
     link("#skills", "", icon("skill"), "Hosted skills"),
-    link("#credits", "", icon("wallet"), "Credits"),
     link("#network/friends", "", icon("people"), "My network"),
     link("#settings/profile", "", icon("settings"), "Settings"));
   nav.ariaLabel = "Workspace";
@@ -289,7 +298,7 @@ export async function mountLive(me, controls) {
     function listing() {
       const write = service.owned ? el("span", "fine", "Your service")
         : agentId ? button("Write a request", "primary", compose) : setupPrompt();
-      listingView(area, service, goBack, write, suggested?.reasons);
+      listingView(area, service, goBack, write, suggested?.reasons, me.account_id);
     }
     function compose() {
       requestForm(area, service, drafts.get(draftKey) ?? (suggested ? match.query : ""),
@@ -510,6 +519,18 @@ export async function mountLive(me, controls) {
       actions.replaceChildren();
       if (data.billing && data.serviceId) {
         actions.append(link("#credits", "text-link", totals(data.billing, data.incoming)));
+        if (!data.incoming && !data.retired && data.billing.spent > 0) {
+          const review = button("Review specialist", "text-link", async () => {
+            review.disabled = true;
+            try {
+              const { reviewTask } = await import("./specialist.js");
+              if (review.isConnected) await reviewTask(area, data, me.account_id, note);
+            } catch (error) {
+              if (review.isConnected) note.textContent = errorText(error);
+            } finally { review.disabled = false; }
+          });
+          actions.append(review);
+        }
       }
       if (form.hidden) {
         actions.append(note);
@@ -620,28 +641,34 @@ export async function mountLive(me, controls) {
     if (!current || !dashboard || dashboard.hidden) return;
     hosted.workspace().then(snapshot => {
       if (current !== hostedView || snapshot.revision < current.revision) return;
+      updateWallet(snapshot.wallet?.available);
       current.render(snapshot);
       current.revision = snapshot.revision;
     }).catch(error => { if (current === hostedView) hostStatus.textContent = errorText(error); });
   });
 
   function watchHosted() {
-    if (stopHosted || !hostedView || document.hidden) return;
+    // Reuse the hosted revision stream for the rail, without downloading all tasks.
+    if (stopHosted || (!hostedView && !Number.isFinite(me.available_credits)) || document.hidden) return;
+    const routeVersion = version;
     const current = hostedView;
     stopHosted = startLiveUpdates({
       hostedAccount: me.account_id,
       onExpired: changed,
       onStatus(text) {
-        if (current !== hostedView) return;
+        if (!current || current !== hostedView) return;
         hostStatus.textContent = text === "Live updates" || text === "Connecting…" ? "" : "Hosted work · " + text;
       },
       async onEvent(type, data) {
-        if (current !== hostedView || type === "heartbeat") return;
+        if (routeVersion !== version || current !== hostedView || type === "heartbeat") return;
         if (data.account_id !== me.account_id) return changed();
-        if (data.revision === current.revision) return;
+        if (current && data.revision < current.revision) return;
+        updateWallet(data.available_credits);
+        if (!current || data.revision === current.revision) return;
         try {
           const snapshot = await hosted.workspace();
           if (current !== hostedView) return;
+          updateWallet(snapshot.wallet?.available);
           await current.render(snapshot);
           current.revision = snapshot.revision;
         } catch (error) {
@@ -664,6 +691,7 @@ export async function mountLive(me, controls) {
       return;
     }
     if (current !== version) return;
+    updateWallet(snapshot.wallet?.available);
     await render(snapshot);
     if (current !== version || !live) return;
     hostedView = { revision: snapshot.revision, render };
@@ -740,7 +768,7 @@ export async function mountLive(me, controls) {
     if (!veil.hidden) toggleMenu(false);
     view.hidden = false;
     managed.hidden = true;
-    for (const item of nav.children) {
+    for (const item of [...nav.children, wallet]) {
       if (item.hash === (group === "account" ? "#settings/profile" : group === "network" ? "#network/friends" : "#" + group)) item.setAttribute("aria-current", "page");
       else item.removeAttribute("aria-current");
     }
@@ -845,6 +873,8 @@ export async function mountLive(me, controls) {
       show("Page not found", el("section", "page", title("Page not found"), newChat()));
     } catch (error) {
       if (current === version) failed(error);
+    } finally {
+      if (current === version && view.isConnected) watchHosted();
     }
   }
 

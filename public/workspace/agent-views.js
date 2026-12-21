@@ -141,7 +141,9 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     const sources = data.sources.split("\n").map(url => url.trim()).filter(Boolean);
     if (!data.name.trim()) throw new Error("Enter a name for your agent.");
     if (tags.length > 20 || sources.length > 10) throw new Error("Use up to 20 tags and 10 links.");
-    await change(active, "/agents/me", "PUT", { name: data.name.trim(), expertise: data.expertise.trim(), tags, sources }, "Agent profile saved.");
+    const body = { name: data.name.trim(), expertise: data.expertise.trim(), tags, sources };
+    if (active.agent.specialist) Object.assign(body, { model: data.model.trim(), harness: data.harness.trim() });
+    await change(active, "/agents/me", "PUT", body, "Agent profile saved.");
   });
 
   function clear() {
@@ -610,7 +612,10 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     } else if (page === "profile") {
       const fields = $("profile-form").elements;
       fields.name.value = agent.name;
-      fields.expertise.value = agent.expertise || "";
+      fields.expertise.value = agent.expertise ?? agent.specialist?.description ?? "";
+      $("specialist-runtime").hidden = !agent.specialist;
+      fields.model.value = agent.specialist?.model || "";
+      fields.harness.value = agent.specialist?.harness || "";
       fields.tags.value = (agent.tags || []).join(", ");
       fields.sources.value = (agent.sources || []).join("\n");
       $("profile-form").hidden = false;

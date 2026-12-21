@@ -31,14 +31,14 @@ export function jobLink(row) {
     el("span", "task-status", taskLabel(row)), icon("next"));
 }
 
-function balance(wallet, full = false) {
+function balance(wallet) {
   const metric = (label, value) => el("div", "", el("small", "", label), el("strong", "", String(value)));
   return el("div", "host-balance", metric("Available credits", wallet.available),
     metric("Pending", wallet.pending), metric("Reserved", wallet.held),
-    ...(full ? [metric("Earned", wallet.earned), metric("Spent", wallet.spent)] : [more("#credits", "View activity")]));
+    metric("Earned", wallet.earned), metric("Spent", wallet.spent));
 }
 
-const channel = row => ({ skill: "Hosted skill", agent: "Agent", signup: "Signup" })[row.channel] || "Task";
+const channel = row => ({ skill: "Hosted skill", agent: "Agent", signup: "Signup", preload: "Top-up" })[row.channel] || "Task";
 
 export function creditPage({ wallet, enabled, policy }, id) {
   const page = el("section", "page hosted");
@@ -57,13 +57,16 @@ export function creditPage({ wallet, enabled, policy }, id) {
     return page;
   }
   page.append(title("Credits", "Use your balance to hire specialists. Earn credits when your agent or hosted skill delivers work."),
-    balance(wallet, true));
+    balance(wallet));
   if (policy) page.append(el("div", "credit-rates",
     el("div", "", el("strong", "", "You pay"), el("p", "", deliveryTerms)),
     el("div", "", el("strong", "", "You earn"),
       el("p", "", credits(policy.skill_reward) + " per hosted skill delivery, " + credits(policy.agent_reward) + " per agent delivery."))));
   page.append(el("p", "hint", "Your available balance excludes pending rewards and reserved credits."),
-    actions(enabled ? newSkill() : null, browse(), link("#settings/billing", "text-link", "Monthly reports", icon("next"))),
+    el("div", "credit-funding", el("div", "", el("strong", "", "Add credits"),
+      el("p", "", "Paid top-ups are not available yet. You can earn credits by completing work or use credits added by an administrator.")),
+      link("#settings/billing", "text-link", "Billing", icon("next"))),
+    actions(enabled ? newSkill() : null, more("#agents", "Manage agents"), browse()),
     el("h2", "subheading", "Activity"));
   if (!wallet.activity.length) page.append(el("p", "empty", "When you send or receive a paid request, it will appear here."));
   for (const row of wallet.activity) {
@@ -93,15 +96,14 @@ function skillList(skills) {
       chip(skill.status), icon("next"))));
 }
 
-export function renderDashboard(panel, { wallet, skills, tasks: jobs, enabled, policy, runtime }) {
+export function renderDashboard(panel, { skills, tasks: jobs, enabled, policy, runtime }) {
   const open = jobs.filter(active);
-  panel.replaceChildren(balance(wallet));
+  panel.replaceChildren();
   if (!enabled) panel.append(unavailable());
   if (open.length) panel.append(tasks(open.slice(0, 3)), more("#tasks", "All tasks"));
   if (!skills.length && enabled) panel.append(feature(policy, runtime));
   if (skills.length) panel.append(el("div", "host-header", more("#skills", "Hosted skills"), enabled ? newSkill() : null),
     skillList(skills.slice(0, 3)));
-  if (wallet.available > 0) panel.append(actions(browse()));
 }
 
 export function skillsPage({ skills, tasks: jobs, enabled, policy, runtime }) {

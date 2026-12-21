@@ -84,7 +84,7 @@ test("Pausing Contacts requires no new OAuth grant and no delete", async t => {
 
 test("Sensitive changes require confirmation and email verification uses a server challenge", async t => {
   const {click, posts, set} = await open(t,"account",{email_enabled:true});
-  await click("Add email");
+  await click("Verify address");
   assert.equal(posts.length,0);
   set("email","sample@example.org");
   set("current_password","synthetic password");
@@ -92,6 +92,42 @@ test("Sensitive changes require confirmation and email verification uses a serve
   set("code","123456");
   await click("Verify email");
   assert.deepEqual(posts[1], {path:"/account/email/verify", method:"POST",body:{challenge_id:"one",code:"123456"}});
+});
+
+test("Verification-only email retry keeps the address but drops the previous password and code", async t => {
+  const {document, click, posts, set} = await open(t,"account",{email_enabled:true, email_signin_enabled:false});
+  await click("Verify address");
+  assert.match(document.querySelector("dialog").textContent,/sign-in stays the same/);
+  set("email","sample@example.org");
+  set("current_password","synthetic password");
+  await click("Send code");
+  assert.deepEqual(posts[0].body,{email:"sample@example.org",current_password:"synthetic password"});
+  assert.match(document.querySelector("dialog").textContent,/sample@example.org/);
+  assert.match(document.querySelector("dialog").textContent,/10 minutes/);
+  assert.equal(document.querySelector('[name=current_password]'), null);
+  set("code","100000");
+  await click("Request another code");
+  assert.equal(document.querySelector('[name=email]').value,"sample@example.org");
+  assert.equal(document.querySelector('[name=current_password]').value,"");
+  assert.equal(document.querySelector('[name=code]'), null);
+  assert.equal(posts.length,1);
+  await click("Cancel");
+  assert.equal(document.querySelector("dialog"), null);
+});
+
+test("Verified email status is separate from mail delivery and discovery", async t => {
+  const {document,find} = await open(t,"account",{
+    email_enabled:false, email_verified:true, email:"member@example.org", discoverable:false,
+  });
+  assert.match(document.querySelector(".s20").textContent,/Verified · member@example.org/);
+  assert.ok(!find("Verify address") && !find("Change email"));
+  assert.ok(find("Remove"));
+});
+
+test("An unconfigured mail server does not offer a verification action",async t => {
+  const {document,find} = await open(t,"account",{email_enabled:false});
+  assert.match(document.querySelector(".s20").textContent,/Email verification is unavailable/);
+  assert.ok(!find("Verify address") && !find("Change email"));
 });
 
 test("Only other browser sessions can be revoked from security settings", async t => {
