@@ -30,7 +30,7 @@ export async function mountLive(me, controls) {
   const hosted = hostedSession(me.account_id);
   const dashboard = document.getElementById("hosted-panel");
   const hostStatus = status();
-  let hostedView, stopHosted;
+  let hostedView, stopHosted, readyVersion;
   const richText = createRichTextRenderer(window);
   let workspace, match, stopStream, taskView, directoryQuery = "";
   let version = 0, inboxVersion = 0, sending = false;
@@ -649,6 +649,9 @@ export async function mountLive(me, controls) {
 
   function watchHosted() {
     // Reuse the hosted revision stream for the rail, without downloading all tasks.
+    // Dashboard and My tasks start their conversation stream before loading hosted jobs.
+    // A subscription started then would capture a null view and ignore every later event.
+    if (readyVersion !== version) return;
     if (stopHosted || (!hostedView && !Number.isFinite(me.available_credits)) || document.hidden) return;
     const routeVersion = version;
     const current = hostedView;
@@ -695,11 +698,10 @@ export async function mountLive(me, controls) {
     await render(snapshot);
     if (current !== version || !live) return;
     hostedView = { revision: snapshot.revision, render };
-    watchHosted();
   }
 
   function watch(resuming = false) {
-    watchHosted();
+    if (resuming) watchHosted();
     if (stopStream || !taskView || taskView.retired || document.hidden) return;
     const current = taskView;
     stopStream = startLiveUpdates({
@@ -874,7 +876,10 @@ export async function mountLive(me, controls) {
     } catch (error) {
       if (current === version) failed(error);
     } finally {
-      if (current === version && view.isConnected) watchHosted();
+      if (current === version && view.isConnected) {
+        readyVersion = current;
+        watchHosted();
+      }
     }
   }
 

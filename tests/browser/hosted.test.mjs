@@ -414,3 +414,28 @@ test("Administrators review a deposit before posting it and see the same referen
   assert.equal(deposits[0].credits,30);
   assert.equal(deposits[0].operator_id,"owner");
 });
+
+for (const route of ["agents", "tasks"]) {
+  test(route + " keeps both the credit shortcut and hosted jobs live after the first snapshot", async t => {
+    const { page, api, state, go, errors } = await browser(t, 1200);
+    api["/api/me"].available_credits = state.wallet.available = 100;
+    state.tasks = [{ id: taskId, title: "First job", price: 1, status: "requested", side: "sell", peer: "Requester" }];
+    const gate = Promise.withResolvers();
+    await page.route("**/api/v1/hosted/events", async request => {
+      await gate.promise;
+      const data = { account_id: state.account_id, revision: state.revision, available_credits: state.wallet.available };
+      await request.fulfill({ contentType: "text/event-stream", body: "data: " + JSON.stringify(data) + "\n\n" });
+    });
+    await go(route);
+    await page.getByText("First job", { exact: true }).waitFor();
+    const amount = page.locator("#rail .credit-amount");
+    assert.equal(await amount.textContent(), "100");
+    state.tasks[0].title = "Updated job";
+    state.wallet.available = 130;
+    state.revision++;
+    gate.resolve();
+    await amount.filter({hasText: "130"}).waitFor();
+    await page.getByText("Updated job", { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  });
+}
