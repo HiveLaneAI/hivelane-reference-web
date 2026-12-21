@@ -38,7 +38,8 @@ test("Production assets share one deterministic prefix across pages, imports and
     "workspace/directory.js", "workspace/directory-api.js", "workspace/public-directory.js",
     "workspace/specialist.js", "workspace/specialist.css",
     "workspace/directory.css", "workspace/hosted.css", "workspace/hosted.js", "workspace/hosted-api.js", "workspace/credits.js",
-    "workspace/introduction.js", "workspace/introduction.css", "workspace/billing.js", "workspace/paddle.js", "landing-flight.js",
+    "workspace/introduction.js", "workspace/introduction.css", "workspace/billing.js", "workspace/billing-links.js",
+    "workspace/top-up.js", "workspace/paddle.js", "landing-flight.js",
     "fonts/instrument-serif-italic.woff2", "vendor/marked.js"]) {
     assert.deepEqual(readFileSync(join(root, prefix, file)), readFileSync(join(root, file)));
   }

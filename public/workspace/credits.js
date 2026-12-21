@@ -1,5 +1,6 @@
 import { credits } from "./directory-api.js";
 
+export const topUpNotice = "Payments are disabled pending Creem approval. Previewing a pack won’t place an order.";
 export const deliveryTerms = "1 credit per delivery, including each revision. Questions and retries are free.";
 export const reservationTerms = "We reserve 1 credit when you send. A question releases it. A delivery spends it.";
 
@@ -22,6 +23,9 @@ export function totals(billing, seller) {
 export function receipt(row) {
   const sell = row.side === "sell";
   const amount = credits(row.amount ?? row.price);
+  if (row.channel === "creem") return {
+    label: amount + " added", detail: "Creem test checkout. No real payment was taken.",
+  };
   if (row.channel === "preload") return {
     label: amount + " added", detail: "An administrator added to your balance. These credits can only be used on this platform.",
   };

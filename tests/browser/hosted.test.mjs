@@ -382,10 +382,26 @@ test("The lower rail shows spendable credits and Dashboard leaves accounting to 
   assert.equal(await page.locator('#rail nav [href="#credits"],#hosted-panel .host-balance').count(),0);
   assert.ok((await shortcut.boundingBox()).y > page.viewportSize().height * .6);
   await shortcut.click();
-  await page.getByText(/Paid top-ups are not available yet/).waitFor();
+  const packs = page.getByRole("link", { name: "View credit packs" });
+  await packs.waitFor();
+  assert.equal(await packs.getAttribute("href"), "#credits/top-up");
+  assert.match(await page.locator(".credit-funding").innerText(), /Payments are disabled pending Creem approval.*won’t place an order/);
+  assert.equal(await page.locator('#view a[href="#settings/billing"]').count(), 0);
   await page.getByText("3 credits added",{exact:true}).click();
   await page.getByText(/added to your balance/).waitFor();
   assert.equal(await page.locator('#view a[href*="jobs/"]').count(),0);
+  assert.deepEqual(errors, []);
+});
+
+test("Creem receipts open from Credits and stay separate from real payments and jobs", async t => {
+  const { page, state, errors, go } = await browser(t, 390);
+  state.wallet.activity = [{ id: taskId, side: "preload", channel: "creem", status: "completed",
+    amount: 275, title: "Standard credit pack", updated_at: 42 }];
+  await go("credits");
+  await page.getByText("275 credits added", { exact: true }).click();
+  await page.getByText("Receipt " + taskId, { exact: true }).waitFor();
+  await page.getByText(/Creem test checkout. No real payment was taken/).waitFor();
+  assert.equal(await page.locator('#view a[href*="jobs/"], #view a[href*="task/"]').count(), 0);
   assert.deepEqual(errors, []);
 });
 

@@ -3,17 +3,36 @@ import test from "node:test";
 import { hostedSession } from "../../public/workspace/hosted-api.js";
 import { publicServices } from "../../public/workspace/directory-api.js";
 import { isWorkspaceRoute, workspaceReturn } from "../../public/workspace-route.js";
+import { checkoutUrl } from "../../public/workspace/top-up.js";
 
 const id = "be00bb19-938e-4284-b4df-5448823581bb";
 const owner = "owner";
 
+test("Follow only the hosted checkout URL formats verified by Platform", () => {
+  for (const url of [
+    "https://checkout.creem.io/ch_checkout123",
+    "https://www.creem.io/test/checkout/ch_123",
+    "https://creem.io/test/checkout/prod_pack/ch_123",
+    "https://www.creem.io/test/checkout/prod_pack?checkout_id=ch_123",
+  ]) assert.equal(checkoutUrl(url), url);
+  for (const url of [
+    "http://checkout.creem.io/ch_123", "https://checkout.creem.io@invalid.test/ch_123",
+    "https://creem.io/checkout/prod_pack/ch_123", "https://checkout.creem.io/ch_1?next=invalid",
+    "https://creem.io/test/checkout/prod_x?checkout_id=ch_1&checkout_id=ch_2",
+    "https://creem.io/test/checkout/prod_fake", "https://creem.io/test/checkout/../ch_1",
+    "https://www.creem.io/test/checkout/ch_" + "a".repeat(129), ["https://checkout.creem.io/ch_1"],
+  ]) assert.throws(() => checkoutUrl(url));
+});
+
 test("Hosted deep links survive authentication, without message or callback parameters", () => {
-  for (const path of ["skills", "skills/new", "skills/" + id, "jobs/" + id, "credits", "credits/" + id]) {
+  for (const path of ["skills", "skills/new", "skills/" + id, "jobs/" + id, "credits", "credits/" + id,
+    "credits/top-up", "credits/top-up/standard", "credits/top-up/zh-CN", "credits/top-up/zh-CN/plus", "credits/top-up/starter"]) {
     assert.ok(isWorkspaceRoute("#" + path));
     assert.equal(workspaceReturn("#workspace/" + path), "/#" + path);
     assert.equal(workspaceReturn("#workspace/" + path + "?next=other"), null);
   }
-  for (const path of ["jobs/.", "skills/../me", "jobs/abc%2Fdef", "credits/https://example.org"]) {
+  for (const path of ["jobs/.", "skills/../me", "jobs/abc%2Fdef", "credits/https://example.org",
+    "credits/top-up/invalid", "credits/top-up/zh-CN/../plus", "credits/top-up/standard?amount=1", "credits/top-up/plus/checkout"]) {
     assert.equal(isWorkspaceRoute("#" + path), false);
   }
 });
@@ -70,6 +89,10 @@ test("Ignore private task data and wallet snapshots after an account switch", as
 
 test("Receipts use the actual amount, including zero, and preserve legacy settlement terms", async () => {
   const { totals, receipt, earnings } = await import("../../public/workspace/credits.js");
+  const purchase = receipt({ channel: "creem", status: "completed", side: "preload", amount: 275 });
+  assert.equal(purchase.label, "275 credits added");
+  assert.match(purchase.detail, /Creem test/);
+  assert.doesNotMatch(purchase.detail, /administrator|paid/i);
   const row = { side: "sell", channel: "skill", status: "completed", price: 1 };
   assert.equal(receipt({ ...row, amount: 0.5 }).label, "You earned 0.5 credits");
   assert.equal(receipt({ ...row, amount: 0 }).label, "You earned 0 credits");
