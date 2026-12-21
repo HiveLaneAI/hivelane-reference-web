@@ -55,6 +55,15 @@ async function open(t, section, overrides = {}) {
   return { document, find, click, posts, set, signedOut: () => signedOut };
 }
 
+test("One account settings link keeps indexers and search available and respects admin access", async t => {
+  const { document } = await open(t, "profile");
+  const destinations = footer => [...footer.querySelectorAll("a")].map(a => [a.textContent, a.hash]);
+  const common = [["Settings", "#settings/profile"], ["My indexers", "#settings/indexers"], ["Advanced search", "#advanced"]];
+  assert.deepEqual(destinations(document.querySelector("footer")), common);
+  const admin = personalMenu({ username: "operator" }, { admin: true });
+  assert.deepEqual(destinations(admin.footer), [...common, ["Admin console", "#admin"]]);
+});
+
 test("Profile saves to the owner and sign out is available only from the account menu", async t => {
   const {document, click, posts, set, signedOut} = await open(t,"profile");
   assert.equal(document.querySelectorAll('nav[aria-label="Settings"] a').length,5);

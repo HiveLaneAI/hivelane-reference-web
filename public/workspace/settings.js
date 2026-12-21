@@ -10,15 +10,18 @@ export function personalMenu(me, controls) {
   const trigger = button("", "person", () => {
     if (!menu.hidden) return close();
     menu.hidden = false;
+    menu.scrollTop = 0;
     trigger.setAttribute("aria-expanded","true");
     menu.querySelector("a").focus({preventScroll:true});
   });
-  const menu = el("div","",link("#settings/profile","",icon("user"),"Profile"),
-    link("#settings/account","",icon("settings"),"Account & security"),
-    link("#settings/billing","",icon("wallet"),"Billing"),
-    link("#settings/indexers","",icon("layers"),"My indexers"),link("#advanced","",icon("specialists"),"Advanced search"),
-    controls.admin ? link("#admin","",icon("settings"),"Admin console") : null,
-    el("div","divide"),button("Sign out","",()=>controls.signOut()));
+  const signOut = button("Sign out", "", () => controls.signOut());
+  signOut.prepend(icon("signOut"));
+  const menu = el("div", "",
+    link("#settings/profile", "", icon("settings"), "Settings"),
+    link("#settings/indexers", "", icon("layers"), "My indexers"),
+    link("#advanced", "", icon("specialists"), "Advanced search"),
+    controls.admin ? link("#admin", "", icon("admin"), "Admin console") : null,
+    el("div", "divide"), signOut);
   menu.id = "personal-links20";
   trigger.setAttribute("aria-controls", menu.id);
   footer.append(trigger,menu);

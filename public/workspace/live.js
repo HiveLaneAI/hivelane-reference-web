@@ -79,11 +79,10 @@ export async function mountLive(me, controls) {
     link("#board", "", icon("layers"), "Request board"),
     link("#agents", "", icon("agent"), "Dashboard"),
     link("#skills", "", icon("skill"), "Hosted skills"),
-    link("#network/friends", "", icon("people"), "My network"),
-    link("#settings/profile", "", icon("settings"), "Settings"));
+    link("#network/friends", "", icon("people"), "My network"));
   nav.ariaLabel = "Workspace";
   rail.append(el("header", "", link("#chat", "", image("hivelane-lockup-on-light", "Hivelane", 108)), close),
-    nav, el("section", "recent", el("h2", "", "Recent chats"), recent),
+    el("div", "rail-scroll", nav, el("section", "recent", el("h2", "", "Recent chats"), recent)),
     menu.footer);
   const how = el("button", "", "How it works");
   how.setAttribute("aria-controls", "about");
@@ -284,8 +283,8 @@ export async function mountLive(me, controls) {
   }
 
   async function directory() {
-    const [direct, skills] = await Promise.all([listServices(agentId, "", true), hostedServices()]);
-    return directoryView([...direct, ...skills], directoryQuery, query => { directoryQuery = query; });
+    const reload = async () => (await Promise.all([listServices(agentId, "", true), hostedServices()])).flat();
+    return directoryView(await reload(), directoryQuery, query => { directoryQuery = query; }, reload);
   }
 
   async function detail(id) {
@@ -399,10 +398,10 @@ export async function mountLive(me, controls) {
       for (const thread of workspace.threads) {
         const kind = thread.incoming ? "received" : thread.personal ? "me" : "sent";
         if (selected !== "all" && kind !== selected) continue;
-        const meta = (thread.incoming ? thread.provider + " → " + thread.sender : thread.sender + " → " + thread.provider)
-          + " · " + stamp(thread.updatedAt || thread.createdAt);
-        rows.append(link(path("task", thread.id), "task-row", el("span", "avatar", icon(thread.personal ? "user" : "agent")),
-          el("div", "", el("strong", "", thread.title), el("small", "", meta)),
+        const people = thread.incoming ? thread.provider + " → " + thread.sender : thread.sender + " → " + thread.provider;
+        const date = el("span", "task-date", " · " + stamp(thread.updatedAt || thread.createdAt));
+        rows.append(link(path("task", thread.id), "task-row thread-row", el("span", "avatar", icon(thread.personal ? "user" : "agent")),
+          el("div", "", el("strong", "", thread.title), el("small", "", people, date)),
           el("span", "task-status", thread.jobStatus === "pending" && thread.incoming ? "Review" : thread.jobStatus || thread.status), icon("next")));
       }
       if (!rows.childElementCount) {
@@ -773,8 +772,10 @@ export async function mountLive(me, controls) {
     if (!veil.hidden) toggleMenu(false);
     view.hidden = false;
     managed.hidden = true;
-    for (const item of [...nav.children, wallet]) {
-      if (item.hash === (group === "account" ? "#settings/profile" : group === "network" ? "#network/friends" : "#" + group)) item.setAttribute("aria-current", "page");
+    const active = group === "account" ? (key === "indexers" ? "#settings/indexers" : "#settings/profile")
+      : group === "network" ? "#network/friends" : "#" + group;
+    for (const item of [...nav.children, ...menu.footer.querySelectorAll("a")]) {
+      if (item.hash === active) item.setAttribute("aria-current", "page");
       else item.removeAttribute("aria-current");
     }
     view.replaceChildren(status("Loading…"));

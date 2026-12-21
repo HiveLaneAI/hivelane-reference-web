@@ -31,9 +31,9 @@ dialog:has(.s20-dialog)::backdrop{background:#112a2047;backdrop-filter:blur(2px)
 #personal20 .person .fill{overflow:hidden}
 #personal20 .person strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;color:var(--ink)}
 #personal20 .person small{font-size:12px}
-#personal20 .person[aria-expanded="true"]{background:#eaf0ea}
-#personal-links20{display:grid;position:absolute;z-index:4;bottom:calc(100% + 5px);left:0;right:0;border-radius:14px;padding:6px;background:#fff;box-shadow:0 6px 18px #17312512,0 1px 3px #1731250a;border:1px solid var(--rule);max-height:calc(100dvh - 104px);overflow-y:auto}
-#personal-links20 a,#personal-links20 button{display:flex;gap:10px;font-size:13px;line-height:1.45;color:#243a2f;margin:0;padding:10px}
+#personal20 .person[aria-expanded="true"],#personal20:has(#personal-links20 [aria-current]) .person{background:#eaf0ea}
+#personal-links20{display:grid;position:absolute;z-index:4;bottom:calc(100% + 5px);left:0;right:0;border-radius:14px;padding:6px;background:#fff;box-shadow:0 6px 18px #17312512,0 1px 3px #1731250a;border:1px solid var(--rule);max-height:calc(100dvh - 100% - 26px);overflow-y:auto;overscroll-behavior:contain}
+#personal-links20 a,#personal-links20 button{display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.45;color:#243a2f;margin:0;padding:9px}
 #personal-links20 svg{width:16px;height:16px;color:#597064}
 #personal-links20 .divide{margin:4px 6px}
 .myavatar20{background:#dfede4;color:#305645;overflow:hidden;flex-shrink:0}

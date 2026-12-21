@@ -1,3 +1,4 @@
+import { publicServices } from "./directory-api.js";
 import {
   el, link, status, title, icon, button, directoryView, listingView, requestForm, saveDraft,
 } from "./directory.js";
@@ -41,7 +42,7 @@ function detail(service) {
 export function showPublicDirectory(view, hash, services, search) {
   if (hash === "#specialists") {
     if (search !== undefined) query = search;
-    view.replaceChildren(directoryView(services, query, value => { query = value; }));
+    view.replaceChildren(directoryView(services, query, value => { query = value; }, publicServices));
   } else {
     const id = decodeURIComponent(hash.slice("#service/".length));
     const service = services.find(item => item.id === id);

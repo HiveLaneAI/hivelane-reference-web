@@ -1,6 +1,6 @@
 // Load only when someone opens a specialist listing or asks to review a paid delivery.
 import { api } from "./directory-api.js";
-import { el, icon, button, status } from "./directory.js";
+import { el, icon, button, status, refreshOnReturn } from "./directory.js";
 
 function endpoint(id, account) {
   const base = account ? "/v1/services/" : "/v1/directory/services/";
@@ -124,22 +124,31 @@ export async function showReviews(area, service, account, update) {
       reviewButton = button(action, "secondary", () => edit(area, service.id, service.provider, account, data, render));
       headline.append(reviewButton);
     }
-    async function load(replace) {
+    async function load(replace, returning = false) {
+      if (sort.disabled || area.querySelector("dialog[open]")) return;
       sort.disabled = more.disabled = true;
       if (reviewButton && replace) reviewButton.disabled = true;
-      note.textContent = "Loading reviews…";
+      if (!returning) note.textContent = "Loading reviews…";
       try {
         const page = await read(service.id, account, replace ? 0 : items.childElementCount, sort.value);
-        if (!area.contains(items)) return;
+        if (!area.isConnected || !area.contains(items)) return;
         if (replace) {
+          if (returning && JSON.stringify(page) === JSON.stringify(data)) {
+            note.textContent = "";
+            return;
+          }
           render(page, "", sort.value);
-          area.querySelector("select")?.focus({ preventScroll: true });
+          if (!returning) area.querySelector("select")?.focus({ preventScroll: true });
         } else {
           note.textContent = "";
           append(page.reviews);
         }
       } catch {
         sort.value = order;
+        if (returning) {
+          note.textContent = "Unable to refresh reviews. Reload to try again.";
+          return;
+        }
         note.textContent = replace ? "Unable to sort reviews. Try again." : "Unable to load more reviews. Try again.";
       } finally {
         sort.disabled = more.disabled = false;
@@ -154,6 +163,7 @@ export async function showReviews(area, service, account, update) {
     }
     append(data.reviews);
     area.replaceChildren(headline, intro, note, items, more);
+    refreshOnReturn(area, () => load(true, true));
     update(profile);
   }
   render(await read(service.id, account));

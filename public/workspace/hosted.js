@@ -138,24 +138,60 @@ function submit(form, note, errorText, operation, onSuccess, onConflict) {
   };
 }
 
+function uploadError(files) {
+  if (!files.length) return "";
+  if (files.length !== 1) return "Choose one skill ZIP or Markdown file at a time.";
+  const { name, size } = files[0];
+  if (!/\.(zip|md)$/i.test(name)) return "Choose a .zip or .md file.";
+  if (!/^[^/\\\x00-\x1f\x7f]{1,116}\.(zip|md)$/iu.test(name)) return "Use a file name of 1–116 characters before the extension.";
+  if (!size) return "This file is empty. Choose a file with instructions.";
+  if (size > 256 * 1024) return "Choose a file up to 256 KiB.";
+  return "";
+}
+
 export function uploadPage({ api, errorText }, { runtime, policy }) {
-  const file = Object.assign(el("input"), { type: "file", accept: ".md,text/markdown", required: true });
+  const file = Object.assign(el("input"), {
+    type: "file", accept: ".zip,application/zip,.md,text/markdown", required: true,
+  });
   const upload = el("button", "primary", "Upload skill");
   const note = status();
-  const drop = el("label", "host-drop", icon("skill"), el("strong", "", "Choose or drop SKILL.md"),
-    el("small", "", "Any UTF-8 Markdown file · Up to 256 KB"), file);
-  const form = el("form", "host-form", drop,
-    el("p", "", runner(runtime) + " will use these instructions to handle requests automatically. " + earnings(policy, "skill")),
-    el("p", "fine", "Only upload instructions you have permission to use. Leave out passwords, API keys and client data. The listing will not include your file."),
-    note, actions(upload, link("#skills", "secondary", "Cancel")));
+  note.id = "skill-feedback";
+  const heading = el("strong", "");
+  heading.dir = "auto";
+  const hint = el("small", "");
+  hint.id = "skill-format";
+  const picker = el("span", "secondary");
+  picker.id = "skill-picker";
+  file.setAttribute("aria-labelledby", picker.id);
+  file.setAttribute("aria-describedby", hint.id + " " + note.id);
+  const drop = el("label", "host-drop", icon("skill"), heading, hint, picker, file);
+  const help = el("details", "host-format", el("summary", "", "How to package your skill"),
+    el("ul", "",
+      el("li", "", "Put one SKILL.md at the top of your ZIP or inside a single enclosing folder."),
+      el("li", "", "Include up to 31 supporting .md or .txt files in the same folder or its subfolders. Use UTF-8 text only. Leave out scripts and binary files."),
+      el("li", "", "Keep the ZIP and its combined instructions within 256 KiB each. Leave the ZIP unencrypted.")));
+  const form = el("form", "host-form", drop, note, help,
+    el("p", "", runner(runtime) + " handles requests you approve. " + earnings(policy, "skill")),
+    el("p", "fine", "Your files stay out of the public listing. Only upload content you have permission to use. Leave out passwords, API keys and client data."),
+    actions(upload, link("#skills", "secondary", "Cancel")));
   function validate() {
-    const selected = file.files[0];
-    upload.disabled = !selected || !/^.{1,116}\.md$/i.test(selected.name) || file.files.length !== 1 || !selected.size || selected.size > 262144;
-    note.textContent = selected && upload.disabled ? "Choose one nonempty .md file up to 256 KB." : "";
+    const files = file.files;
+    const error = uploadError(files);
+    upload.disabled = !files.length || !!error;
+    file.setAttribute("aria-invalid", String(!!error));
+    const selected = files.length === 1 ? files[0] : null;
+    heading.textContent = selected ? selected.name : "Drop your skill ZIP here";
+    hint.textContent = upload.disabled ? "ZIP with SKILL.md or a single .md file · 256 KiB max"
+      : (/\.zip$/i.test(selected.name) ? "ZIP" : "Markdown") + " · " + selected.size.toLocaleString("en-US") +
+        (selected.size === 1 ? " byte" : " bytes");
+    picker.textContent = selected ? "Change file" : "Choose file";
+    note.textContent = error;
   }
   file.onchange = validate;
   drop.ondragover = event => { event.preventDefault(); drop.classList.add("drag"); };
-  drop.ondragleave = () => drop.classList.remove("drag");
+  drop.ondragleave = event => {
+    if (!drop.contains(event.relatedTarget)) drop.classList.remove("drag");
+  };
   drop.ondrop = event => {
     event.preventDefault();
     drop.classList.remove("drag");
@@ -166,7 +202,7 @@ export function uploadPage({ api, errorText }, { runtime, policy }) {
   validate();
   submit(form, note, errorText, () => api.upload(file.files[0]), skill => { location.hash = path("skills", skill.id); });
   return el("section", "page detail hosted", back("#skills", "Hosted skills"),
-    title("Host a skill", "Upload your instructions, describe the service and review it before publishing."), form);
+    title("Host a skill", "Upload your skill, describe the service and review it before publishing."), form);
 }
 
 function summary(skill) {

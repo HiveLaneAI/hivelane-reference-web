@@ -40,10 +40,6 @@
 #hosted-panel .host-header { margin-top:20px }
 #hosted-panel:not([hidden]) ~ #agent-content .agent-welcome { margin-top:24px }
 .hosted .task-status { text-transform:none }
-.host-drop input::file-selector-button {
-  font:inherit;border:1px solid #c9d5ce;border-radius:8px;background:#fff;color:var(--deep);
-  padding:7px 12px;margin-right:10px;cursor:pointer;
-}
 #hosted-panel>.actions { justify-content:end }
 .host-card { display:grid;gap:12px;padding:20px;margin-top:18px }
 .host-card>.task-status { justify-self:start }
@@ -58,14 +54,25 @@
 .host-form .host-consent { display:flex;align-items:flex-start;gap:10px;font-weight:400 }
 .host-form input[type=checkbox] { width:17px;height:17px;flex-shrink:0;accent-color:var(--deep);margin:1px 0 }
 .host-drop {
-  display:flex;flex-direction:column;align-items:center;text-align:center;padding:32px 14px;
+  position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;padding:26px 16px;
   border:1px dashed #99ad9f;cursor:pointer;gap:6px;
 }
 .host-drop svg { width:34px;height:34px;margin-bottom:10px;color:#916519 }
-.host-drop strong { font-size:16px }
-.host-drop small { font-weight:400 }
-.host-drop input[type=file] { width:min(100%,285px);border:0;padding:10px;background:none }
+.host-drop strong { font-size:16px;max-width:100%;overflow-wrap:anywhere }
+.host-drop small { font-weight:400;text-wrap:balance }
+.host-drop .secondary { margin-top:10px;min-height:44px }
+.host-drop input[type=file] {
+  position:absolute;width:1px;height:1px;padding:0;border:0;clip-path:inset(50%);
+}
+.host-drop:has(:focus-visible) { outline:2px solid var(--gold);outline-offset:3px }
 .host-drop:hover,.host-drop.drag { background:var(--sage) }
+.host-drop:has([aria-invalid=true]) { border-color:#a33b2c }
+.hosted .host-drop+.status:not(:empty) { padding:0;color:#96372c }
+.host-form[aria-busy=true] .host-drop+.status { color:var(--muted) }
+.host-format { font-size:13px;color:var(--muted) }
+.host-format summary { width:fit-content;cursor:pointer;color:var(--deep);font-weight:500 }
+.host-format ul { padding-left:20px;margin:8px 0 0;line-height:1.6 }
+.host-format li+li { margin-top:4px }
 .host-transcript article { padding-block:20px;border-bottom:1px solid var(--rule) }
 .host-transcript p { margin-top:8px }
 @media(max-width:700px){
