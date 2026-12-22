@@ -44,19 +44,37 @@ async function copyInvitation(page) {
   return page.evaluate(() => window.copied);
 }
 
-// All recipient inputs come from a single clipboard write. Never follow an
-// endpoint outside this test's origin, even if the copied instructions change.
+// Only the greeting and two links are copied. Tool instructions come from MCP.
 function parseInvitation(text, origin) {
-  const [link, resource] = text.match(/https?:\/\/\S+/g) || [];
-  const json = text.match(/\bidentity\((\{[^}]+\})\)/)?.[1];
-  assert.ok(json, "Include the MCP identity arguments");
-  const args = JSON.parse(json);
-  assert.deepEqual(Object.keys(args).sort(), ["friend_invite", "invite_ref"]);
-  assert.ok(/^[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){2}$/.test(args.friend_invite));
-  assert.ok(/^[0-9a-f]{32}$/.test(args.invite_ref), "Include the private agent handoff reference");
-  assert.ok(resource === origin + "/mcp" && link === origin + "/app#network/invite/" + args.friend_invite);
-  assert.ok(/Find help/.test(text) && /Send friend request.*Accept/s.test(text), "Explain both confirmations");
-  return { resource, args, link };
+  const lines = text.split("\n");
+  assert.ok(lines.length === 3 && lines[0] === "Let’s connect on Hivelane.");
+  const privateLink = lines[1];
+  const parts = privateLink.match(/\/([A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){2})\.([A-Za-z0-9_-]{22})$/);
+  assert.ok(parts, "The private link must carry a code and reference in its fragment");
+  const [, code, ref] = parts;
+  const link = origin + "/app#network/invite/" + code;
+  const resource = lines[2].match(/^MCP · (\S+)$/)?.[1];
+  assert.ok(privateLink === link + "." + ref && resource === origin + "/mcp");
+  return { resource, privateLink, link, code, ref };
+}
+
+// The browser and the connector use separate cookie jars. Check every connector
+// exchange, including the unauthenticated challenge, discovery and token request.
+function checkedClient(api, { resource, privateLink, ref }) {
+  async function send(method, url, options = {}) {
+    const { data, headers, form } = options;
+    assert.ok(!JSON.stringify([url, headers, form]).includes(ref), "Unexpected reference in URL, headers or form");
+    if (data && JSON.stringify(data).includes(ref)) {
+      assert.ok(url === resource && headers?.Authorization?.startsWith("Bearer ") &&
+        data.method === "tools/call" && data.params.name === "identity" &&
+        data.params.arguments.friend_invite === privateLink, "Reference outside authenticated identity");
+    }
+    const reply = await api[method](url, options);
+    assert.ok(!JSON.stringify(reply.headers()).includes(ref) && !(await reply.text()).includes(ref),
+      "Do not echo the reference in OAuth or MCP responses");
+    return reply;
+  }
+  return { get: url => send("get", url), post: (url, options) => send("post", url, options) };
 }
 
 async function connect(client, page, resource) {
@@ -114,7 +132,7 @@ async function connect(client, page, resource) {
   return { access_token, agent_id: connections[0].agent_id };
 }
 
-async function preview(client, { resource, args, link }, grant) {
+async function preview(client, { resource, privateLink, link, code }, grant, codeOnly = false) {
   const headers = { Authorization: "Bearer " + grant.access_token, Accept: "application/json, text/event-stream" };
   let id = 0;
   async function call(method, params) {
@@ -128,7 +146,9 @@ async function preview(client, { resource, args, link }, grant) {
     protocolVersion: "2025-11-25", capabilities: {},
     clientInfo: { name: "Invitation test", version: "1" },
   });
-  assert.ok(hello.capabilities.tools && hello.instructions.includes("friend_invite"));
+  assert.ok(hello.capabilities.tools &&
+    /(?:entire|full|original|complete)[^.]*link[^.]*fragment[^.]*friend_invite[^.]*identity/i.test(hello.instructions),
+  "Initialization must explain how identity receives the full private link, including the fragment");
   headers["MCP-Protocol-Version"] = hello.protocolVersion;
   const ready = await client.post(resource, {
     headers, data: { jsonrpc: "2.0", method: "notifications/initialized" },
@@ -136,15 +156,15 @@ async function preview(client, { resource, args, link }, grant) {
   assert.equal(ready.status(), 202);
   const { tools } = await call("tools/list", {});
   const identity = tools.find(tool => tool.name === "identity");
-  const fields = identity?.inputSchema.properties;
-  assert.ok(fields?.friend_invite && fields.invite_ref, "Hosted identity should advertise both invite fields");
+  assert.deepEqual(Object.keys(identity.inputSchema.properties), ["friend_invite"]);
+  const args = { friend_invite: codeOnly ? code : privateLink };
   const result = await call("tools/call", { name: "identity", arguments: args });
   const me = result.structuredContent;
   assert.ok(me?.username === "maya" && me.agent_id === grant.agent_id && me.agent_name === "Maya Assistant");
   assert.equal(me.setup_state, "friend_invite");
   assert.equal(me.friend_invite.status, "confirm_on_web");
-  if (args.invite_ref) assert.equal(me.friend_invite.inviter_username, "river");
-  else assert.ok(!("inviter_username" in me.friend_invite), "A code alone may not reveal the inviter");
+  if (codeOnly) assert.ok(!("inviter_username" in me.friend_invite), "A code alone may not reveal the inviter");
+  else assert.equal(me.friend_invite.inviter_username, "river");
   assert.ok(me.friend_invite.confirmation_url === link);
   return me.friend_invite.confirmation_url;
 }
@@ -152,9 +172,9 @@ async function preview(client, { resource, args, link }, grant) {
 async function onboard(t, origin) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const client = await request.newContext({ baseURL: origin, maxRedirects: 0 });
-  t.after(() => client.dispose());
-  let sends = 0, accepts = 0, errors = 0;
+  const api = await request.newContext({ baseURL: origin, maxRedirects: 0 });
+  t.after(() => api.dispose());
+  let sends = 0, accepts = 0, errors = 0, ref;
   async function newOwner() {
     const page = await browser.newPage({ baseURL: origin, serviceWorkers: "block", reducedMotion: "reduce" });
     page.setDefaultTimeout(8000);
@@ -162,6 +182,10 @@ async function onboard(t, origin) {
     await page.route("**/*", route => {
       const request = route.request();
       const url = new URL(request.url());
+      if (ref && JSON.stringify([url.href, request.headers(), request.postData()]).includes(ref)) {
+        errors++;
+        return route.abort();
+      }
       if (url.origin + url.pathname === callback) return route.fulfill({ status: 200, body: "Connected" });
       if (url.origin !== origin) {
         errors++;
@@ -175,6 +199,17 @@ async function onboard(t, origin) {
   }
   const river = await newOwner();
   const invitation = parseInvitation(await copyInvitation(river), origin);
+  ref = invitation.ref;
+  const client = checkedClient(api, invitation);
+  // An owner can open the private link without a connector. Strip the reference
+  // before sign-in and never persist it in browser storage.
+  const guest = await newOwner();
+  await guest.goto(invitation.privateLink);
+  await guest.locator("#login-panel").waitFor();
+  assert.ok(guest.url() === invitation.link.replace("/app#", "/sign-in#"));
+  assert.ok(await guest.evaluate(ref => !JSON.stringify([localStorage, sessionStorage, history.state]).includes(ref),
+    invitation.ref));
+  await guest.close();
   const maya = await newOwner();
   const grant = await connect(client, maya, invitation.resource);
   await maya.goto(await preview(client, invitation, grant));
@@ -190,7 +225,7 @@ async function onboard(t, origin) {
   await send.click();
   await button(maya, "Cancel request").waitFor();
   // Retry both the older code-only handoff and the original invitation.
-  await preview(client, { ...invitation, args: { friend_invite: invitation.args.friend_invite } }, grant);
+  await preview(client, invitation, grant, true);
   await maya.goto(await preview(client, invitation, grant));
   await maya.reload();
   await button(maya, "Cancel request").waitFor();
@@ -213,6 +248,9 @@ async function onboard(t, origin) {
   const [a] = await contacts(river, 1, 0, 0);
   const [b] = await contacts(maya, 1, 0, 0);
   assert.ok(a.id && a.id === b.id && a.use_for_matching === false && b.use_for_matching === false);
+  await maya.goto(invitation.privateLink);
+  await maya.getByText("View friend", { exact: true }).waitFor();
+  assert.ok(maya.url() === invitation.link);
   assert.deepEqual([sends, accepts, errors], [1, 1, 0]);
 }
 
