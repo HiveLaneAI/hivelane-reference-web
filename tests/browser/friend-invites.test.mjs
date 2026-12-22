@@ -214,16 +214,16 @@ test("Registration and canceled Google sign-in preserve only a trusted OAuth con
 
   await page.goto(privateLink);
   await page.locator("#auth-sign-up").click();
-  assert.equal(page.url(), link.replace("/app#", "/sign-in?mode=register#"));
+  await page.waitForURL(link.replace("/app#", "/sign-in?mode=register#"));
   await page.locator("#google-sign-in").click();
-  const back = page.locator("#google-callback-return");
+  const back = page.getByRole("link", { name: "Return to Hivelane" });
   await back.waitFor();
   assert.equal(await back.getAttribute("href"), link.slice(origin.length).replace("/app#", "/sign-in#"));
   await page.goto(start);
   await page.locator("#auth-sign-up").click();
   assert.match(await page.locator("#auth-intro").innerText(), /agent.*access/i);
   await page.locator("#google-sign-in").click();
-  await page.locator("#google-callback-return").click();
+  await back.click();
   await page.waitForURL(start);
   cancel = false;
   await page.locator("#google-sign-in").click();
