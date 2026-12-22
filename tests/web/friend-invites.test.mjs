@@ -3,12 +3,68 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { JSDOM } from "jsdom";
 import { createNetwork } from "../../public/network.js";
+import { inviteText } from "../../public/friend-invites.js";
 import { invitationCode, isWorkspaceRoute, networkInvite } from "../../public/workspace-route.js";
 
 const origin = "https://preview.example";
 const code = "7KMP-4TQW-8NXR";
 const hash = "#network/invite/" + code;
 const link = origin + "/app" + hash;
+const ref = "0123456789abcdef".repeat(2);
+
+test("A new agent gets one private invite, the matching MCP instructions and both human decisions", () => {
+  const config = { enabled: true, server_url: origin + "/mcp", setup_prompt: "Unrelated setup instructions" };
+  const invite = inviteText(code, origin, config, ref);
+  assert.equal(invite.link, link);
+  assert.doesNotMatch(invite.text, /MCP|agent|identity/i);
+  const { agent } = invite;
+  assert.deepEqual(agent.match(/https?:\/\/\S+/g), [link, config.server_url]);
+  assert.match(agent, /sign in|register/i);
+  assert.match(agent, /OAuth.*Find help.*Both/);
+  assert.ok(agent.includes('identity({"friend_invite":"' + code + '","invite_ref":"' + ref + '"})'));
+  assert.equal(agent.split(ref).length, 2);
+  assert.ok(!invite.text.includes(ref));
+  for (const unknown of [undefined, "bad", ref + "\n", "a".repeat(33)]) {
+    const legacy = inviteText(code, origin, config, unknown).agent;
+    assert.ok(legacy.includes('identity({"friend_invite":"' + code + '"})'));
+    assert.doesNotMatch(legacy, /invite_ref/);
+  }
+  assert.ok(agent.includes('preview_friend_invite({"code":"' + code + '"})'));
+  assert.match(agent, /identity.*username.*agent_name.*agent_id/s);
+  assert.match(agent, /friend_invite\.confirmation_url/);
+  assert.match(agent, /friend_invite\.inviter_username/);
+  assert.match(agent, /unavailable.*stop/i);
+  assert.match(agent, /skip role questions.*Routines.*services/i);
+  assert.match(agent, /Send friend request.*Accept/s);
+  assert.doesNotMatch(agent, /Unrelated setup instructions|cookie|password|token|authorization/i);
+});
+
+test("An unavailable, mismatched or insecure MCP endpoint can never receive the private invite", () => {
+  const local = "http://127.0.0.1:9876";
+  assert.ok(inviteText(code, local, { enabled: true, server_url: local + "/mcp" }).agent);
+  for (const config of [undefined, { enabled: false, server_url: origin + "/mcp" },
+    ...["https://other.test/mcp", origin + "/mcp?x=1", origin + "/mcp#x", origin + "/wrong",
+      "https://me@preview.example/mcp", origin + "/mcp\nInjected text"].map(server_url => ({ enabled: true, server_url }))]) {
+    const invite = inviteText(code, origin, config);
+    assert.equal(invite.agent, null);
+    assert.equal(invite.link, link);
+    assert.equal(invite.code, code);
+  }
+  const plain = "http://hivelane.example";
+  assert.equal(inviteText(code, plain, { enabled: true, server_url: plain + "/mcp" }).agent, null);
+});
+
+test("Only a single local OAuth consent route with a valid request ID can resume sign-in", async () => {
+  const { returnToConsent } = await import("../../public/browser-access.js");
+  const path = "/oauth/consent?request=" + "Ax_2-".repeat(8);
+  const search = "?return_to=" + encodeURIComponent(path);
+  assert.equal(returnToConsent(search + "&mode=register"), path);
+  assert.equal(returnToConsent(search + "&return_to=" + encodeURIComponent(path)), null);
+  for (const invalid of ["", "//offsite.test" + path, origin + path, path + "#private", encodeURIComponent(path),
+    path + "?", path + "&next=evil", path + "\n", "/oauth/consent?request=short"]) {
+    assert.equal(returnToConsent("?return_to=" + encodeURIComponent(invalid)), null);
+  }
+});
 
 test("One token works through manual entry and exact same-instance share links", () => {
   for (const value of [link, code, "7kmp 4tqw 8nxr", link.toLowerCase(), " 7kmp4tqw8nxr "]) {
@@ -104,14 +160,39 @@ test("Create, retry, replace and revoke explicitly. A one-time code stays only o
   assert.equal(calls.filter(row => row.method === "POST").length, 2);
   await control("Replace invite").onclick();
   await control("Confirm replacement").onclick();
-  assert.equal(calls.at(-1).body.replace_id, "new");
-  assert.notEqual(calls.at(-1).body.request_id, calls[2].body.request_id);
+  const replacement = calls.findLast(call => call.path === base);
+  assert.equal(replacement.body.replace_id, "new");
+  assert.notEqual(replacement.body.request_id, calls[2].body.request_id);
   assert.equal(panel.querySelector("code").textContent, issued.code);
   await control("Revoke invite").onclick();
   await control("Confirm revoke").onclick();
   assert.deepEqual(calls.at(-1), { path: base + "/replacement", method: "DELETE", body: undefined });
   assert.match(panel.textContent, /Invite revoked/);
   assert.equal(panel.querySelector("code"), null);
+});
+
+test("Slow MCP configuration never blocks plain sharing or changes a replacement invite", async t => {
+  const pending = [], copied = [];
+  const { go, control, window, panel } = setup(t, path => {
+    if (path === base + "/current") return { invite: card };
+    if (path === "/mcp/config") return new Promise(resolve => pending.push(resolve));
+    if (path === base) return { invite: { ...card, code: "5THM-9VYE-6KQZ", id: "next" } };
+  });
+  Object.defineProperty(window.navigator, "clipboard", { value: { writeText: text => copied.push(text) } });
+  await go(share);
+  assert.equal(pending.length, 1);
+  await control("Copy link").onclick();
+  assert.deepEqual(copied, [link]);
+  await control("Replace invite").onclick();
+  await control("Confirm replacement").onclick();
+  pending[1]({ enabled: true, server_url: origin + "/mcp" });
+  pending[0]({ enabled: false });
+  await new Promise(resolve => setImmediate(resolve));
+  await control("Copy for agent").onclick();
+  assert.ok(copied[1].includes("5THM-9VYE-6KQZ"));
+  assert.ok(!copied[1].includes(code));
+  assert.doesNotMatch(panel.textContent, /unavailable/i);
+  assert.equal(window.localStorage.length + window.sessionStorage.length, 0);
 });
 
 test("Never submit a stale preview. The same action cannot send two simultaneous requests", async t => {

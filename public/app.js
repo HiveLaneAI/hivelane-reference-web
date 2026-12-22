@@ -3,7 +3,7 @@ import { findBrief, isWorkspaceRoute, networkInvite, workspaceReturn } from "./w
 import { createPlatformConsole } from "./platform.js";
 import { setupSection } from "./agent-setup.js";
 import { createAdmin } from "./admin.js";
-import { createBrowserAccess } from "./browser-access.js";
+import { createBrowserAccess, returnToConsent } from "./browser-access.js";
 import { createCommunity } from "./community.js";
 import { createAgentViews } from "./workspace/agent-views.js";
 import { mountLive } from "./workspace/live.js";
@@ -178,10 +178,6 @@ async function completeLogin({ registered = false } = {}) {
     if (!(await api("/me")).must_change_password) return location.assign(resume);
   } else prepareWorkspace(registered);
   await entered();
-}
-function returnToConsent() {
-  const next = new URLSearchParams(location.search).get("return_to");
-  return next && /^\/oauth\/consent\?request=[A-Za-z0-9_-]{20,100}$/.test(next) ? next : null;
 }
 function profileDestination() {
   return (isWorkspaceRoute(location.hash) || ["#welcome", "#facebook-imported", "#google-imported", "#profile-sources"].includes(location.hash))
@@ -601,7 +597,7 @@ $("new-post").onclick = () => {
   $("post-form").hidden = false;
   $("post-form").elements.title.focus();
 };
-const access = createBrowserAccess({ $, api, form, notice, run, completed: completeLogin, returnToConsent });
+const access = createBrowserAccess({ $, api, form, notice, run, completed: completeLogin });
 const admin = createAdmin({ $, api, form, node, button, notice, run });
 const community = createCommunity({ $, api, node, button, form, notice, run, openNetwork });
 const network = createNetwork({

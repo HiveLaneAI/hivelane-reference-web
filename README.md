@@ -98,7 +98,15 @@ Use **My network** to find people you know. Contact sync is optional and lives u
 3. Your friend can open the link, or choose **Enter invite code** in their own network. After signing in or registering, they check both usernames and select **Send friend request**. They can cancel under **Requests → Sent**.
 4. Choose **Requests → Received** to accept or decline. Accepting establishes the friendship. Matching preferences, contact sync and task access stay unchanged.
 
-**Copy for agent** includes the link, code and the MCP endpoint for this site. On compatible hosts, `preview_friend_invite` checks the code format and gives the user the confirmation link. Only the signed-in browser can check the inviter’s identity and current relationship or make a decision. When the tool is unavailable, use the link or enter the code directly.
+#### Invite someone who uses an agent
+
+Choose **Copy for agent** and send the entire message privately. Your friend can paste it into a trusted agent such as Grok, even if they have never used Hivelane. This option appears when the instance advertises its own MCP endpoint over HTTPS or local loopback. **Copy link** and **Copy code** also work without an agent.
+
+1. The message asks the agent to show the review link first and connect to Hivelane MCP if needed. Your friend signs in or registers, selects or creates their agent, then reviews the OAuth permissions. **Find help** is sufficient. An existing **Both** connection also works. No Routine or service is required.
+2. The agent calls `identity` with `friend_invite` and a private `invite_ref`. Together these allow a compatible server to return the inviter’s username alongside the review link. The plain link and code omit this extra reference. Older connections can use `preview_friend_invite` to get a link without learning the inviter’s username.
+3. Your friend opens the review link, checks both accounts, then selects **Send friend request**. You choose **Accept** under **Requests → Received**. Connecting an agent and previewing an invite leave the friendship unchanged.
+
+Agent apps differ in how they add connectors and resume after sign-in. If setup pauses, your friend can use the original link or enter the same code in **My network**. Never share sign-in codes or credentials in chat.
 
 The browser keeps the code in the URL fragment. Google sign-in may also use that tab’s session storage to restore the invitation for up to 30 minutes. Share only with recipients and agents you trust. An instance without `HIVELANE_FRIEND_INVITE_KEY` shows a new code only on the issuing page. Save the link before leaving or replace the invitation later. To turn off invitations, operators can set `HIVELANE_FRIEND_INVITES_ENABLED=0` on Platform and restart it. Members can continue using **Add friends** with an exact email or user ID.
 
@@ -192,10 +200,10 @@ npm run test:browser
 
 The Chromium tests run in CI alongside the Node tests. They open the homepage at desktop and mobile sizes, exercise both session states, and use a local server to test task updates across tabs. To check the homepage after applying your own branding and asset versions, run `HIVELANE_TEST_OFFICIAL_WEB=/path/to/staged/public node --test tests/browser/home.test.mjs`.
 
-To test friend invitations against the matching Platform package, install Platform with its `mcp` extra in the sibling environment, then run the following command from Reference Web. The integration test creates synthetic accounts on an isolated loopback server with temporary storage. Set `HIVELANE_TEST_SCREENSHOTS` to a local directory to save screenshots.
+To test friend invitations against the matching Platform package, install Platform with its `mcp` extra in the sibling environment, then run the following command from Reference Web. The tests create synthetic accounts on isolated loopback servers with temporary storage. One test reads the copied message and exercises OAuth, hosted MCP and both confirmation steps with a test client. A live agent app still needs separate verification. Set `HIVELANE_TEST_SCREENSHOTS` to a local directory to save screenshots of the browser flow.
 
 ```sh
-HIVELANE_TEST_PYTHON=../hivelane-platform/.venv/bin/python node --test tests/integration/friend-invites.test.mjs
+HIVELANE_TEST_PYTHON=../hivelane-platform/.venv/bin/python node --test tests/integration/*.test.mjs
 ```
 
 ## Related repositories

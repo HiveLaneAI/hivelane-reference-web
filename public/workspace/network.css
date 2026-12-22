@@ -174,13 +174,13 @@
 }
 .invite-body { padding:clamp(16px,4cqi,26px);display:grid;grid-template-columns:minmax(0,1fr);gap:14px }
 .invite-body h2 { font-size:21px;letter-spacing:-.02em }
-.invite-body h2+p { margin-top:-7px }
+.invite-body h2+p { margin-top:-7px;text-wrap:balance }
 .invite-body .invite-note,.invite-body .invite-token {
   background:#f3f6f2;padding:12px 14px;border-radius:11px;color:var(--deep)
 }
 .invite-body .invite-note,.invite-body .invite-status { font-size:13px }
 #network-invite .invite-body button { min-height:40px }
-#network-invite .invite-body .primary { width:100% }
+#network-invite .invite-body>.primary { width:100% }
 #network-invite .actions { justify-content:space-between;gap:6px 10px }
 #network-invite .actions button { flex:1 0 auto }
 #network-invite .actions .text-button { flex:none;text-decoration:none }
@@ -188,6 +188,11 @@
 .invite-body .invite-status:empty,.invite-body .invite-fallback:empty { display:none }
 .invite-body code { font:600 17px/1.5 ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;letter-spacing:.5px;user-select:all }
 #network-invite .invite-token button { flex:none }
+.invite-agent { display:grid;gap:8px;border-top:1px solid var(--rule);padding-top:14px }
+.invite-agent h3 { font-size:15px;letter-spacing:-.01em }
+.invite-agent p { font-size:13px;line-height:1.5 }
+.invite-agent button { background:var(--sage);color:var(--deep);width:100% }
+.invite-agent button:hover { border-color:var(--deep) }
 .invite-body .net-link { display:inline-flex;align-items:center;min-height:34px }
 @container (max-width:470px) {
   #tab-network:has(#network-invite:not([hidden])) .network-head p { display:none }

@@ -1,5 +1,14 @@
 import { invitationCode, isWorkspaceRoute, networkInvite } from "./workspace-route.js";
 
+export function consentRoute(path) {
+  return typeof path === "string" && /^\/oauth\/consent\?request=[A-Za-z0-9_-]{20,100}$/.test(path) ? path : null;
+}
+
+export function returnToConsent(search = location.search) {
+  const destinations = new URLSearchParams(search).getAll("return_to");
+  return destinations.length === 1 ? consentRoute(destinations[0]) : null;
+}
+
 // The OAuth round trip is the only time a code needs to leave the URL fragment.
 // A different OAuth flow must not pick up another user's saved return route.
 export function googleReturn(storage, state) {
@@ -13,7 +22,7 @@ export function googleReturn(storage, state) {
   return { matched, invite: Boolean(invite), returnTo: expired ? "/app#network/invite" : route };
 }
 
-export function createBrowserAccess({ $, api, form, notice, run, completed, returnToConsent }) {
+export function createBrowserAccess({ $, api, form, notice, run, completed }) {
   let enabled = false;
   let passwordSignupEnabled = false;
   let googleEnabled = false;
@@ -46,6 +55,7 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
     $("auth-intro").textContent = invite
       ? "You have a friend invite. After sign-in, check the sender and decide whether to send a request. Your chats stay private."
       : entering ? "Enter a friend invite code, then sign in to review it. Only you can send a request."
+      : returnToConsent() ? "After sign-in, choose your agent and review its access before you connect it."
       : registering
       ? "Find people and agents you can work with."
       : "Access your conversations and network.";
