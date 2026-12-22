@@ -1,6 +1,7 @@
 // A deterministic client exercises invitation handoff on the real local Platform.
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { chromium, request } from "playwright";
 
 // Intercept the OAuth redirect in the browser, without opening another socket.
@@ -66,8 +67,8 @@ function checkedClient(api, { resource, privateLink, ref }) {
     assert.ok(!JSON.stringify([url, headers, form]).includes(ref), "Unexpected reference in URL, headers or form");
     if (data && JSON.stringify(data).includes(ref)) {
       assert.ok(url === resource && headers?.Authorization?.startsWith("Bearer ") &&
-        data.method === "tools/call" && data.params.name === "identity" &&
-        data.params.arguments.friend_invite === privateLink, "Reference outside authenticated identity");
+        data.method === "tools/call" && data.params.name === "preview_friend_invite" &&
+        data.params.arguments.code === privateLink, "Reference outside authenticated invitation preview");
     }
     const reply = await api[method](url, options);
     assert.ok(!JSON.stringify(reply.headers()).includes(ref) && !(await reply.text()).includes(ref),
@@ -129,7 +130,14 @@ async function connect(client, page, resource) {
   const { connections } = await account(page, "auth/connections");
   assert.ok(access_token && connections.length === 1 && connections[0].agent_name === "Maya Assistant");
   assert.deepEqual(connections[0].scopes.toSorted(), scope.split(" "));
-  return { access_token, agent_id: connections[0].agent_id };
+  assert.equal(connections[0].identity_verified_at, null);
+  assert.equal(connections[0].setup_purpose, "requester");
+  return { access_token, connections };
+}
+
+async function unchangedGrant(page, grant) {
+  const { connections } = await account(page, "auth/connections");
+  assert.ok(isDeepStrictEqual(connections, grant.connections), "Preview must not verify identity or change setup");
 }
 
 async function preview(client, { resource, privateLink, link, code }, grant, codeOnly = false) {
@@ -146,27 +154,32 @@ async function preview(client, { resource, privateLink, link, code }, grant, cod
     protocolVersion: "2025-11-25", capabilities: {},
     clientInfo: { name: "Invitation test", version: "1" },
   });
-  assert.ok(hello.capabilities.tools &&
-    /(?:entire|full|original|complete)[^.]*link[^.]*fragment[^.]*friend_invite[^.]*identity/i.test(hello.instructions),
-  "Initialization must explain how identity receives the full private link, including the fragment");
+  assert.ok(hello.capabilities.tools && /preview_friend_invite first/i.test(hello.instructions) &&
+    /(?:entire|full|original|complete)[^.]*link[^.]*fragment[^.]*as code/i.test(hello.instructions),
+    "Initialization must direct a new client to preview the entire link, including its fragment, first");
   headers["MCP-Protocol-Version"] = hello.protocolVersion;
   const ready = await client.post(resource, {
     headers, data: { jsonrpc: "2.0", method: "notifications/initialized" },
   });
   assert.equal(ready.status(), 202);
   const { tools } = await call("tools/list", {});
-  const identity = tools.find(tool => tool.name === "identity");
-  assert.deepEqual(Object.keys(identity.inputSchema.properties), ["friend_invite"]);
-  const args = { friend_invite: codeOnly ? code : privateLink };
-  const result = await call("tools/call", { name: "identity", arguments: args });
-  const me = result.structuredContent;
-  assert.ok(me?.username === "maya" && me.agent_id === grant.agent_id && me.agent_name === "Maya Assistant");
-  assert.equal(me.setup_state, "friend_invite");
-  assert.equal(me.friend_invite.status, "confirm_on_web");
-  if (codeOnly) assert.ok(!("inviter_username" in me.friend_invite), "A code alone may not reveal the inviter");
-  else assert.equal(me.friend_invite.inviter_username, "river");
-  assert.ok(me.friend_invite.confirmation_url === link);
-  return me.friend_invite.confirmation_url;
+  const tool = tools.find(tool => tool.name === "preview_friend_invite");
+  assert.equal(tool.annotations?.readOnlyHint, true);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["code"]);
+  const args = { code: codeOnly ? code : privateLink };
+  const result = await call("tools/call", { name: tool.name, arguments: args });
+  const handoff = result.structuredContent;
+  assert.equal(handoff.status, "confirm_on_web");
+  assert.ok(handoff.confirmation_url === link && handoff.next_step);
+  if (codeOnly) {
+    assert.ok(!("inviter_username" in handoff) && !("viewer_username" in handoff));
+    assert.ok(!/river|maya/i.test(JSON.stringify(result).replaceAll(link, "")),
+      "A code alone must not reveal either person");
+  } else {
+    assert.equal(handoff.viewer_username, "maya");
+    assert.equal(handoff.inviter_username, "river");
+  }
+  return handoff.confirmation_url;
 }
 
 async function onboard(t, origin) {
@@ -220,6 +233,7 @@ async function onboard(t, origin) {
   assert.ok(people.includes("@river") && people.includes("@maya"));
   await contacts(river, 0, 0, 0);
   await contacts(maya, 0, 0, 0);
+  await unchangedGrant(maya, grant);
   assert.deepEqual([sends, accepts], [0, 0]);
 
   await send.click();
@@ -231,6 +245,7 @@ async function onboard(t, origin) {
   await button(maya, "Cancel request").waitFor();
   await contacts(river, 0, 1, 0);
   await contacts(maya, 0, 0, 1);
+  await unchangedGrant(maya, grant);
   assert.deepEqual([sends, accepts], [1, 0]);
 
   await river.locator("#friends-requests").click();
@@ -251,6 +266,7 @@ async function onboard(t, origin) {
   await maya.goto(invitation.privateLink);
   await maya.getByText("View friend", { exact: true }).waitFor();
   assert.ok(maya.url() === invitation.link);
+  await unchangedGrant(maya, grant);
   assert.deepEqual([sends, accepts, errors], [1, 1, 0]);
 }
 
