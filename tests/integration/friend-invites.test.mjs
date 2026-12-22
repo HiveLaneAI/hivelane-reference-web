@@ -281,3 +281,7 @@ test("Real owner sessions use a share link and a code without auto-adding anyone
 test("One copied invitation takes a new user through OAuth and MCP to two explicit friend confirmations", async t => {
   await confirmFromMessage(t, await platform(t));
 });
+
+test("Returning to an open invitation after MCP signup in another tab resumes both confirmations", async t => {
+  await confirmFromMessage(t, await platform(t), { resumeTab: true });
+});

@@ -110,7 +110,7 @@ MCP · http://127.0.0.1:8000/mcp
 
 The reference after the dot lets a compatible agent check the inviter’s username through Hivelane. Opening the link in a browser immediately removes the reference and keeps the ordinary invite code. **Copy link**, **Copy code** and native sharing omit the reference. The agent option appears only when the server advertises its own MCP endpoint over HTTPS or local loopback.
 
-Agent apps vary in how they recognize a link, connect to MCP and resume after sign-in. Your friend can always open the link directly, sign in or register, check both accounts and select **Send friend request**. You still choose **Accept** under **Requests → Received**. Never share sign-in codes or credentials in chat.
+If the agent stops during sign-in, your friend can open the original link directly. If the invite was already open in the same browser, returning to that tab checks for the new session without interrupting an unfinished sign-in form. Your friend checks both usernames and selects **Send friend request**. You still choose **Accept** under **Requests → Received**. Never share sign-in codes or credentials in chat.
 
 The browser keeps the code in the URL fragment. Google sign-in may also use that tab’s session storage to restore the invitation for up to 30 minutes. Share only with recipients and agents you trust. An instance without `HIVELANE_FRIEND_INVITE_KEY` shows a new code only on the issuing page. Save the link before leaving or replace the invitation later. To turn off invitations, operators can set `HIVELANE_FRIEND_INVITES_ENABLED=0` on Platform and restart it. Members can continue using **Add friends** with an exact email or user ID.
 

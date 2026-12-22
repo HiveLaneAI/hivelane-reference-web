@@ -182,14 +182,15 @@ async function preview(client, { resource, privateLink, link, code }, grant, cod
   return handoff.confirmation_url;
 }
 
-async function onboard(t, origin) {
+async function onboard(t, origin, resumeTab) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const api = await request.newContext({ baseURL: origin, maxRedirects: 0 });
   t.after(() => api.dispose());
   let sends = 0, accepts = 0, errors = 0, ref;
-  async function newOwner() {
-    const page = await browser.newPage({ baseURL: origin, serviceWorkers: "block", reducedMotion: "reduce" });
+  async function newOwner(context) {
+    context ??= await browser.newContext({ baseURL: origin, serviceWorkers: "block", reducedMotion: "reduce" });
+    const page = await context.newPage();
     page.setDefaultTimeout(8000);
     page.on("pageerror", () => errors++);
     await page.route("**/*", route => {
@@ -222,12 +223,19 @@ async function onboard(t, origin) {
   assert.ok(guest.url() === invitation.link.replace("/app#", "/sign-in#"));
   assert.ok(await guest.evaluate(ref => !JSON.stringify([localStorage, sessionStorage, history.state]).includes(ref),
     invitation.ref));
-  await guest.close();
-  const maya = await newOwner();
-  const grant = await connect(client, maya, invitation.resource);
-  await maya.goto(await preview(client, invitation, grant));
+  if (!resumeTab) await guest.close();
+  const auth = await newOwner(resumeTab ? guest.context() : undefined);
+  const grant = await connect(client, auth, invitation.resource);
+  const maya = resumeTab ? guest : auth;
+  if (resumeTab) {
+    // The host ended its turn before consent. No MCP preview or extra navigation.
+    await guest.bringToFront();
+  } else {
+    await maya.goto(await preview(client, invitation, grant));
+  }
   const send = button(maya, "Send friend request");
   await send.waitFor();
+  assert.ok(maya.url() === invitation.link);
   const panel = maya.locator("#network-invite");
   const people = await panel.innerText();
   assert.ok(people.includes("@river") && people.includes("@maya"));
@@ -238,11 +246,13 @@ async function onboard(t, origin) {
 
   await send.click();
   await button(maya, "Cancel request").waitFor();
-  // Retry both the older code-only handoff and the original invitation.
-  await preview(client, invitation, grant, true);
-  await maya.goto(await preview(client, invitation, grant));
-  await maya.reload();
-  await button(maya, "Cancel request").waitFor();
+  if (!resumeTab) {
+    // Retry both the older code-only handoff and the original invitation.
+    await preview(client, invitation, grant, true);
+    await maya.goto(await preview(client, invitation, grant));
+    await maya.reload();
+    await button(maya, "Cancel request").waitFor();
+  }
   await contacts(river, 0, 1, 0);
   await contacts(maya, 0, 0, 1);
   await unchangedGrant(maya, grant);
@@ -270,9 +280,9 @@ async function onboard(t, origin) {
   assert.deepEqual([sends, accepts, errors], [1, 1, 0]);
 }
 
-export async function confirmFromMessage(t, origin) {
+export async function confirmFromMessage(t, origin, { resumeTab = false } = {}) {
   try {
-    await onboard(t, origin);
+    await onboard(t, origin, resumeTab);
   } catch (error) {
     // Playwright call logs can include OAuth URLs, request headers or input values.
     if (error instanceof assert.AssertionError) throw error;

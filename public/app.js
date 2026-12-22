@@ -3,7 +3,7 @@ import { browserInviteHash, findBrief, isWorkspaceRoute, networkInvite, workspac
 import { createPlatformConsole } from "./platform.js";
 import { setupSection } from "./agent-setup.js";
 import { createAdmin } from "./admin.js";
-import { createBrowserAccess, returnToConsent } from "./browser-access.js";
+import { continueConsent, createBrowserAccess, returnToConsent } from "./browser-access.js";
 import { createCommunity } from "./community.js";
 import { createAgentViews } from "./workspace/agent-views.js";
 import { mountLive } from "./workspace/live.js";
@@ -183,7 +183,7 @@ async function completeLogin({ registered = false } = {}) {
   state.authEpoch += 1;
   const resume = returnToConsent();
   if (resume) {
-    if (!(await api("/me")).must_change_password) return location.assign(resume);
+    if (!(await api("/me")).must_change_password) return continueConsent(resume);
   } else prepareWorkspace(registered);
   await entered();
 }
@@ -662,7 +662,7 @@ async function restoreSession() {
       const resume = returnToConsent();
       let profile = "";
       if (resume) {
-        if (!(await api("/me")).must_change_password) return location.assign(resume);
+        if (!(await api("/me")).must_change_password) return continueConsent(resume);
       } else profile = prepareWorkspace();
       await entered();
       if (profile === "#facebook-imported" && !$("facebook-imported").hidden) {

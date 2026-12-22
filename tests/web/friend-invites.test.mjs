@@ -122,6 +122,83 @@ function setup(t, respond) {
   return { $, panel, calls, go, control, owner, window: dom.window };
 }
 
+test("Consent signals contain no identifiers and a blocked channel cannot break the redirect", async t => {
+  const { continueConsent } = await import("../../public/browser-access.js");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "location");
+  const redirects = [], signals = [];
+  Object.defineProperty(globalThis, "location", { configurable: true, value: {
+    assign: path => redirects.push(path),
+  } });
+  t.after(() => original ? Object.defineProperty(globalThis, "location", original) : delete globalThis.location);
+  let blocked = false;
+  const originalChannel = globalThis.BroadcastChannel;
+  t.after(() => { globalThis.BroadcastChannel = originalChannel; });
+  globalThis.BroadcastChannel = class {
+    constructor(name) {
+      if (blocked) throw new Error("channel unavailable");
+      signals.push(name);
+    }
+    postMessage(value) { signals.push(value); }
+    close() { signals.push("closed"); }
+  };
+  const path = "/oauth/consent?request=" + "Ax_2-".repeat(8);
+  assert.throws(() => continueConsent("//example.org"));
+  continueConsent(path);
+  blocked = true;
+  continueConsent(path);
+  assert.deepEqual(redirects, [path, path]);
+  assert.deepEqual(signals, ["hivelane-consent-session", "check-session", "closed"]);
+});
+
+test("Returning to an invite never interrupts sign-in, a draft or a changed destination", async t => {
+  const { createBrowserAccess } = await import("../../public/browser-access.js");
+  const { window, $ } = setup(t);
+  const { document } = window;
+  Object.defineProperty(document, "hidden", { value: false });
+  $("login-panel").hidden = false;
+  $("login-submit").disabled = false;
+  let checks = 0, resumed = 0, pending, finish;
+  createBrowserAccess({
+    $, form() {}, run: action => pending = action(),
+    api: path => {
+      assert.equal(path, "/auth/session");
+      checks++;
+      return new Promise(resolve => { finish = resolve; });
+    },
+    completed: () => resumed++,
+  });
+  const focus = () => window.dispatchEvent(new window.Event("focus"));
+  for (const route of ["#chat", "#network/invite", "?mode=register" + hash,
+    "?return_to=/oauth/consent?request=example" + hash]) {
+    history.replaceState(null, "", "/sign-in" + route);
+    focus();
+  }
+  history.replaceState(null, "", "/sign-in" + hash);
+  $("auth-options").hidden = true;
+  focus();
+  $("auth-options").hidden = false;
+  assert.equal(checks, 0);
+
+  focus();
+  document.dispatchEvent(new window.Event("visibilitychange"));
+  assert.equal(checks, 1);
+  const username = $("login-form").elements.username;
+  username.value = "another_account";
+  finish({ authenticated: true });
+  await pending;
+  focus();
+  assert.equal(checks, 1);
+  assert.equal(username.value, "another_account");
+
+  username.value = "";
+  focus();
+  assert.equal(checks, 2);
+  history.replaceState(null, "", "/sign-in#network/friends");
+  finish({ authenticated: true });
+  await pending;
+  assert.equal(resumed, 0);
+});
+
 test("Create, retry, replace and revoke explicitly. A one-time code stays only on the issuing page", async t => {
   let issued;
   let retry = true;

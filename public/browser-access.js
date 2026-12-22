@@ -9,6 +9,20 @@ export function returnToConsent(search = location.search) {
   return destinations.length === 1 ? consentRoute(destinations[0]) : null;
 }
 
+const consentChannel = "hivelane-consent-session";
+
+// Visible windows may never receive focus or visibility events. Send only a hint.
+// The other tab must check its own session and must never follow a supplied URL.
+export function continueConsent(path) {
+  if (!consentRoute(path)) throw new Error("Invalid consent destination.");
+  try {
+    const signal = new BroadcastChannel(consentChannel);
+    signal.postMessage("check-session");
+    signal.close();
+  } catch { /* Restricted browsers can still use the focus check. */ }
+  location.assign(path);
+}
+
 // The OAuth round trip is the only time a code needs to leave the URL fragment.
 // A different OAuth flow must not pick up another user's saved return route.
 export function googleReturn(storage, state) {
@@ -30,6 +44,36 @@ export function createBrowserAccess({ $, api, form, notice, run, completed }) {
   let challengeId;
   let registrationToken;
   let signupCredits;
+
+  // An OAuth tab can sign this browser in while a friend invite is waiting.
+  // Leave drafts, active challenges and consent redirects to their own flows.
+  const panel = $("login-panel");
+  const doc = panel.ownerDocument;
+  let checkingInvite = false;
+  function resumeInvite() {
+    const hash = location.hash;
+    if (checkingInvite || !networkInvite(hash)) return;
+    const waiting = () => !doc.hidden && !panel.hidden && !$("auth-options").hidden &&
+      location.pathname === "/sign-in" && !location.search && location.hash === hash &&
+      !panel.querySelector("button:disabled") && ![...panel.querySelectorAll("input")].some(input => input.value);
+    if (!waiting()) return;
+    checkingInvite = true;
+    run(async () => {
+      const session = await api("/auth/session");
+      if (session.authenticated && waiting()) await completed();
+    }).finally(() => { checkingInvite = false; });
+  }
+  doc.defaultView.addEventListener("focus", resumeInvite);
+  doc.addEventListener("visibilitychange", resumeInvite);
+  if (networkInvite(location.hash)) {
+    try {
+      const signal = new doc.defaultView.BroadcastChannel(consentChannel);
+      signal.onmessage = event => {
+        if (event.data === "check-session") resumeInvite();
+      };
+      doc.defaultView.addEventListener("pagehide", () => signal.close(), { once: true });
+    } catch { /* Cross-tab messaging is optional. */ }
+  }
 
   function showCredits() {
     const grant = $("signup-credits");
