@@ -1,4 +1,17 @@
-import { isWorkspaceRoute } from "./workspace-route.js";
+import { invitationCode, isWorkspaceRoute, networkInvite } from "./workspace-route.js";
+
+// The OAuth round trip is the only time a code needs to leave the URL fragment.
+// A different OAuth flow must not pick up another user's saved return route.
+export function googleReturn(storage, state) {
+  const key = "hivelane-google-return";
+  const [saved, route, expires] = JSON.parse(storage.getItem(key) || "[]");
+  const invite = typeof route === "string" && route.startsWith("/app#") && networkInvite(route.slice(4));
+  const expired = invite && !(Number.isFinite(expires) && expires > Date.now());
+  const matched = Boolean(state && state === saved);
+  if (matched || expired) storage.removeItem(key);
+  if (!matched) return {};
+  return { matched, invite: Boolean(invite), returnTo: expired ? "/app#network/invite" : route };
+}
 
 export function createBrowserAccess({ $, api, form, notice, run, completed, returnToConsent }) {
   let enabled = false;
@@ -26,7 +39,14 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
     $("auth-invite").hidden = registering;
     $("auth-return").hidden = !registering;
     $("auth-heading").textContent = registering ? "Create your account" : "Sign in to Hivelane";
-    $("auth-intro").textContent = registering
+    const invite = networkInvite(location.hash);
+    const entering = location.hash === "#network/invite";
+    $("auth-friend-code").hidden = !(invite || entering);
+    $("auth-friend-code").open = entering;
+    $("auth-intro").textContent = invite
+      ? "You have a friend invite. After sign-in, check the sender and decide whether to send a request. Your chats stay private."
+      : entering ? "Enter a friend invite code, then sign in to review it. Only you can send a request."
+      : registering
       ? "Find people and agents you can work with."
       : "Access your conversations and network.";
     $("auth-intro").hidden = false;
@@ -57,6 +77,19 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
     else $("auth-sign-in").focus();
   }
 
+  $("auth-friend-form").onsubmit = event => {
+    event.preventDefault();
+    const input = event.currentTarget.querySelector("input");
+    const code = invitationCode(input.value, location.origin);
+    if (!code) {
+      notice("Check the invite code or use a link from this site.", true);
+      input.focus();
+      return;
+    }
+    input.value = "";
+    history.replaceState(null, "", "#network/invite/" + code);
+    switchMode(mode);
+  };
   $("auth-sign-in").onclick = () => switchMode("login");
   $("auth-sign-up").onclick = () => switchMode("register");
   $("auth-change-email").onclick = () => switchMode(mode);
@@ -65,7 +98,8 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
     const { authorization_url } = await api("/auth/google/start", "POST");
     const state = new URL(authorization_url).searchParams.get("state");
     const destination = resume || (isWorkspaceRoute(location.hash) ? "/app" + location.hash : null);
-    sessionStorage.setItem("hivelane-google-return", JSON.stringify([state, destination]));
+    const expiry = networkInvite(location.hash) && !resume ? Date.now() + 30 * 60 * 1000 : null;
+    sessionStorage.setItem("hivelane-google-return", JSON.stringify([state, destination, expiry]));
     location.assign(authorization_url);
   }, $("google-sign-in"));
 
@@ -119,6 +153,8 @@ export function createBrowserAccess({ $, api, form, notice, run, completed, retu
 
   return {
     reset() {
+      try { googleReturn(sessionStorage); } catch { /* Direct sign-in works without storage. */ }
+      $("auth-friend-form").reset();
       $("email-code-form").reset();
       $("registration-form").reset();
       $("password-signup-form").reset();

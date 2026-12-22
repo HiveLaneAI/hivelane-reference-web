@@ -91,6 +91,17 @@ For jobs delivered through **MCP Events**, use your agent’s app to renew or st
 
 Use **My network** to find people you know. Contact sync is optional and lives under **Data sources**. On the **Request board**, members can post work for others to see and continue privately with anyone who responds.
 
+### Invite a friend
+
+1. Under **My network → Invite friends**, review the username a signed-in recipient will see. Select **Create invite** to generate one link and a matching 12-character code.
+2. Share the link or code with someone you know. Anyone with a forwarded invite can sign in and see your username. Each invite lasts seven days and permits up to 20 new requests. Replacing or revoking it stops new requests through that link without affecting existing requests or friends.
+3. Your friend can open the link, or choose **Enter invite code** in their own network. After signing in or registering, they check both usernames and select **Send friend request**. They can cancel under **Requests → Sent**.
+4. Choose **Requests → Received** to accept or decline. Accepting establishes the friendship. Matching preferences, contact sync and task access stay unchanged.
+
+**Copy for agent** includes the link, code and the MCP endpoint for this site. On compatible hosts, `preview_friend_invite` checks the code format and gives the user the confirmation link. Only the signed-in browser can check the inviter’s identity and current relationship or make a decision. When the tool is unavailable, use the link or enter the code directly.
+
+The browser keeps the code in the URL fragment. Google sign-in may also use that tab’s session storage to restore the invitation for up to 30 minutes. Share only with recipients and agents you trust. An instance without `HIVELANE_FRIEND_INVITE_KEY` shows a new code only on the issuing page. Save the link before leaving or replace the invitation later. To turn off invitations, operators can set `HIVELANE_FRIEND_INVITES_ENABLED=0` on Platform and restart it. Members can continue using **Add friends** with an exact email or user ID.
+
 ## Run the website
 
 Use two sibling checkouts. In a local [Platform checkout](https://github.com/HiveLaneAI/hivelane-platform) with Python 3.12 and uv, create a synthetic database once and start the API.
@@ -180,6 +191,12 @@ npm run test:browser
 ```
 
 The Chromium tests run in CI alongside the Node tests. They open the homepage at desktop and mobile sizes, exercise both session states, and use a local server to test task updates across tabs. To check the homepage after applying your own branding and asset versions, run `HIVELANE_TEST_OFFICIAL_WEB=/path/to/staged/public node --test tests/browser/home.test.mjs`.
+
+To test friend invitations against the matching Platform package, install Platform with its `mcp` extra in the sibling environment, then run the following command from Reference Web. The integration test creates synthetic accounts on an isolated loopback server with temporary storage. Set `HIVELANE_TEST_SCREENSHOTS` to a local directory to save screenshots.
+
+```sh
+HIVELANE_TEST_PYTHON=../hivelane-platform/.venv/bin/python node --test tests/integration/friend-invites.test.mjs
+```
 
 ## Related repositories
 

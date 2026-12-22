@@ -41,14 +41,31 @@ export function setupSection(hash) {
 }
 
 const networkRoutes = ["#network", "#network/friends", "#network/friends-of-friends", "#network/workers",
-  "#network/add", "#network/requests", "#network/requests/sent"];
+  "#network/add", "#network/requests", "#network/requests/sent", "#network/share", "#network/invite"];
+
+const invitePrefix = "#network/invite/";
+
+// Only parse the local share route. Never navigate to, or fetch, pasted URLs.
+export function invitationCode(input, origin) {
+  if (typeof input !== "string" || input.length > 512) return null;
+  const text = input.replace(/^ +| +$/g, "");
+  const prefix = origin + "/app" + invitePrefix;
+  const token = origin && text.startsWith(prefix) ? text.slice(prefix.length) : text;
+  if (/[^a-zA-Z2-9 -]/.test(token)) return null;
+  const code = token.replace(/[ -]/g, "").toUpperCase();
+  return /^[A-HJ-NP-Z2-9]{12}$/.test(code) ? code.match(/.{4}/g).join("-") : null;
+}
+
+export function networkInvite(hash) {
+  return typeof hash === "string" && hash.startsWith(invitePrefix) ? invitationCode(hash.slice(invitePrefix.length)) : null;
+}
 
 export function networkMember(hash) {
   return /^#network\/member\/([a-z0-9][a-z0-9_.-]{2,63})$/.exec(hash)?.[1];
 }
 
 export function isNetworkRoute(hash) {
-  return networkRoutes.includes(hash) || Boolean(networkMember(hash));
+  return networkRoutes.includes(hash) || Boolean(networkMember(hash) || networkInvite(hash));
 }
 
 // Only these built-in examples may prefill the search composer after sign-in.

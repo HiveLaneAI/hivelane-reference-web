@@ -47,6 +47,13 @@
           <p class="muted" id="signup-credits" hidden></p>
         </header>
         <div class="auth-form-area">
+          <details id="auth-friend-code" hidden>
+            <summary>Enter invite code</summary>
+            <form id="auth-friend-form">
+              <label>Friend invite<input autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" required /></label>
+              <button type="submit">Continue with this invite</button>
+            </form>
+          </details>
           <form id="email-form" hidden>
             <label>Email address<input name="email" type="email" required autocomplete="email" maxlength="254" placeholder="you@example.com" /></label>
             <button type="submit" class="primary">Continue with email</button>
@@ -163,7 +170,11 @@
         <section id="tab-network" class="tab stack" hidden>
           <header class="network-head">
             <div><h1 tabindex="-1">Network</h1><p>Meet people and find specialists through friends.</p></div>
-            <a class="net-add" href="#network/add">+ Add friends</a>
+            <div class="actions net-actions">
+              <a class="net-link" id="enter-invite" href="#network/invite" hidden>Enter invite code</a>
+              <a class="net-link" id="share-invite" href="#network/share" hidden>Invite friends</a>
+              <a class="net-add" href="#network/add">+ Add friends</a>
+            </div>
           </header>
           <nav class="network-nav" aria-label="My network">
             <a href="#network/friends" id="friends-all">Friends</a>
@@ -173,6 +184,7 @@
             <a href="#network/workers">Workers</a>
           </nav>
           <section class="stack" id="network-member" data-network-page="member" aria-label="Member profile" hidden></section>
+          <section id="network-invite" data-network-page="invite" aria-label="Friend invite" aria-live="polite" hidden></section>
           <section data-network-page="#network" aria-labelledby="suggestions-heading">
             <div class="network-head">
               <h2 id="suggestions-heading">People you may know</h2>

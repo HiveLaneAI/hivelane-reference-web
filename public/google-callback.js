@@ -1,4 +1,5 @@
 import { isWorkspaceRoute } from "./workspace-route.js";
+import { googleReturn } from "./browser-access.js";
 
 const params = new URLSearchParams(location.search);
 const status = document.getElementById("google-callback-status");
@@ -8,14 +9,13 @@ async function complete() {
   const state = params.get("state"), code = params.get("code");
   const signin = state?.startsWith("sso_");
   const link = document.getElementById("google-callback-return");
-  const [storedState, returnTo] = JSON.parse(sessionStorage.getItem("hivelane-google-return") || "[]");
-  if (state && state === storedState) sessionStorage.removeItem("hivelane-google-return");
+  const { matched, invite, returnTo } = googleReturn(sessionStorage, state);
   const contactsSetup = state && state === sessionStorage.getItem("hivelane-google-contacts-state");
   if (contactsSetup) sessionStorage.removeItem("hivelane-google-contacts-state");
   if (signin) {
     document.querySelector("h1").textContent = "Google sign-in";
     status.textContent = "Finishing Google sign-in…";
-    link.href = state === storedState ? "/sign-in" : "/app#settings/account";
+    link.href = invite ? "/sign-in" + returnTo.slice(4) : matched ? "/sign-in" : "/app#settings/account";
     link.textContent = "Return to Hivelane";
   } else if (contactsSetup) {
     link.href = "/app#settings/sources";
@@ -35,7 +35,7 @@ async function complete() {
     if (result.ok) {
       if (signin) {
         const { linked, registered } = await result.json();
-        const resume = state === storedState && typeof returnTo === "string" &&
+        const resume = matched && typeof returnTo === "string" &&
           (/^\/oauth\/consent\?request=[A-Za-z0-9_-]{20,100}$/.test(returnTo) ||
             (returnTo.startsWith("/app#") && isWorkspaceRoute(returnTo.slice(4))));
         const landing = registered ? "/app#agents" : "/app#chat";
@@ -47,7 +47,7 @@ async function complete() {
       const { detail } = await result.json();
       if (typeof detail !== "string") throw new Error();
       status.textContent = detail;
-      if (signin && state === storedState && result.status === 409) {
+      if (signin && matched && !invite && result.status === 409) {
         link.href = "/sign-in#settings/account";
         link.textContent = "Sign in to your existing account";
       }
