@@ -62,7 +62,15 @@ export function createCommunity({ $, api, node, button, form, notice, run, openN
     const remove = label => button(label, async () => {
       if (group === "contacts" && !await confirmRemoval("Remove " + row.display_name + "?",
         "You’ll no longer appear in each other’s friend lists. Existing conversations will stay available.", "Remove friend")) return;
-      await api(path, "DELETE");
+      try {
+        await api(group === "contacts" ? path : path + "?pending_only=true", "DELETE");
+      } catch (error) {
+        if (group === "contacts" || error.status !== 409) throw error;
+        search.value = "";
+        await openNetwork();
+        notice("This request changed. Check your friends list.");
+        return;
+      }
       await openNetwork(group === "sent" ? "#network/requests/sent" : group === "received" ? "#network/requests" : "#network/friends");
       notice(group === "contacts" ? "Friend removed." : group === "sent" ? "Request canceled." : "Request declined.");
     }, "text-button");

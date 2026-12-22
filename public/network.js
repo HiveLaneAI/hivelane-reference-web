@@ -1,10 +1,12 @@
 import { matchesMember, memberLink, memberPhoto } from "./member-profile.js";
-import { isNetworkRoute, networkMember } from "./workspace-route.js";
+import { isNetworkRoute, networkInvite, networkMember } from "./workspace-route.js";
+import { createFriendInvites } from "./friend-invites.js";
 
 export { isNetworkRoute };
 
-export function createNetwork({ $, api, node, button, notice, run, loadContacts, workers }) {
+export function createNetwork({ $, api, node, button, notice, run, loadContacts, workers, account, switchAccount }) {
   const container = $("tab-network");
+  const invites = createFriendInvites({ panel: $("network-invite"), api, node, button, switchAccount });
   let version = 0;
   let offerings = [];
   let providers = {};
@@ -182,12 +184,18 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
     const username = networkMember(hash);
     const current = ++version;
     const requests = hash === "#network/requests" || hash === "#network/requests/sent";
-    const section = username ? "member" : requests ? "#network/friends" : hash;
+    const invite = hash === "#network/share" || hash === "#network/invite" || Boolean(networkInvite(hash));
+    const section = invite ? "invite" : username ? "member" : requests ? "#network/friends" : hash;
     if (!username) {
-      previousPage = hash;
+      previousPage = invite ? "#network/friends" : hash;
       $("network-member").replaceChildren();
     }
-    container.querySelector(".net-add").hidden = hash === "#network/add";
+    const owner = account?.();
+    const enabled = owner?.friend_invites_enabled === true;
+    $("share-invite").hidden = $("enter-invite").hidden = !enabled || invite;
+    if (!invite) invites.clear();
+    container.querySelector(".net-add").hidden = hash === "#network/add" || invite;
+    container.querySelector(".net-actions").hidden = invite;
     for (const panel of container.querySelectorAll("[data-network-page]")) {
       panel.hidden = panel.dataset.networkPage !== section;
     }
@@ -197,7 +205,8 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
     }
     container.setAttribute("aria-busy", "true");
     try {
-      if (username) await loadMember(username, current);
+      if (invite) await invites.open(hash, enabled ? owner.username : null);
+      else if (username) await loadMember(username, current);
       else if (section === "#network/friends") {
         if (previousList !== hash) {
           $("contact-search").value = "";
@@ -247,8 +256,10 @@ export function createNetwork({ $, api, node, button, notice, run, loadContacts,
 
   return {
     load,
+    clearInvite: invites.clear,
     clear() {
       version += 1;
+      invites.clear();
       offerings = [];
       providers = {};
       $("network-google").hidden = true;

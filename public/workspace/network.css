@@ -146,7 +146,59 @@
 #tab-network :is(#network-member,.network-head,.network-person,.member-heading)>* { min-width:0 }
 #tab-network .member-avatar { min-width:36px }
 #tab-network .member-heading .member-avatar { min-width:52px }
+#tab-network .net-actions { gap:14px }
+#tab-network .net-actions a { display:inline-flex;align-items:center;min-height:38px }
+#tab-network #share-invite { font-weight:550;border:1px solid #ccd6ce;border-radius:9px;padding:7px 13px }
+#tab-network #share-invite:hover { background:var(--sage);text-decoration:none }
+#network-invite { justify-items:center;padding-top:12px }
+.invite-card {
+  width:min(100%,450px);min-width:0;border:1px solid var(--rule);border-radius:19px;background:white;
+  box-shadow:0 8px 30px #193c2e08;overflow:hidden
+}
+.invite-pair {
+  background:#fbf4df;display:flex;align-items:center;justify-content:center;padding:20px;
+  position:relative;isolation:isolate
+}
+.invite-pair::before {
+  content:"";position:absolute;width:40%;max-width:170px;border-top:2px dashed #bc9b48;z-index:-1
+}
+.invite-pair span {
+  width:58px;height:58px;border-radius:50%;border:3px solid white;background:#245040;
+  color:white;font-size:20px;font-weight:550;line-height:1
+}
+.invite-pair span:last-child { background:#e7b851;color:#49360f }
+.invite-pair span,.invite-pair i { display:grid;place-items:center }
+.invite-pair i {
+  width:36px;height:40px;margin:0 6%;background:white;font-style:normal;font-size:19px;
+  clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)
+}
+.invite-body { padding:clamp(16px,4cqi,26px);display:grid;grid-template-columns:minmax(0,1fr);gap:14px }
+.invite-body h2 { font-size:21px;letter-spacing:-.02em }
+.invite-body h2+p { margin-top:-7px }
+.invite-body .invite-note,.invite-body .invite-token {
+  background:#f3f6f2;padding:12px 14px;border-radius:11px;color:var(--deep)
+}
+.invite-body .invite-note,.invite-body .invite-status { font-size:13px }
+#network-invite .invite-body button { min-height:40px }
+#network-invite .invite-body .primary { width:100% }
+#network-invite .actions { justify-content:space-between;gap:6px 10px }
+#network-invite .actions button { flex:1 0 auto }
+#network-invite .actions .text-button { flex:none;text-decoration:none }
+#network-invite .actions .text-button:hover { text-decoration:underline }
+.invite-body .invite-status:empty,.invite-body .invite-fallback:empty { display:none }
+.invite-body code { font:600 17px/1.5 ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;letter-spacing:.5px;user-select:all }
+#network-invite .invite-token button { flex:none }
+.invite-body .net-link { display:inline-flex;align-items:center;min-height:34px }
 @container (max-width:470px) {
+  #tab-network:has(#network-invite:not([hidden])) .network-head p { display:none }
+  #network-invite { padding-top:4px }
+  .invite-body h2+p { font-size:13px }
+  .invite-pair { padding:14px }
+  #tab-network .net-actions { width:100%;gap:8px }
+  #tab-network .net-actions a { flex:auto;justify-content:center;min-height:42px }
+  #network-invite .invite-token button { flex:auto }
+  #network-invite .invite-token code { margin:auto }
+  #network-invite .invite-body button { min-height:44px }
   #tab-network .network-nav { display:flex;flex-wrap:wrap;gap:0 15px }
   #tab-network .network-nav a { padding:5px 0;min-height:38px }
   #tab-network .net-add { min-height:42px }

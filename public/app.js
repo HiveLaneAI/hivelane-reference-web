@@ -1,5 +1,5 @@
 "use strict";
-import { findBrief, isWorkspaceRoute, workspaceReturn } from "./workspace-route.js";
+import { findBrief, isWorkspaceRoute, networkInvite, workspaceReturn } from "./workspace-route.js";
 import { createPlatformConsole } from "./platform.js";
 import { setupSection } from "./agent-setup.js";
 import { createAdmin } from "./admin.js";
@@ -41,6 +41,9 @@ async function api(path, method = "GET", body, responseType = "json", actor) {
     }
   }
   const headers = { "X-Hivelane-Client": "browser" };
+  if (state.me && /^\/account\/(?:friend-invites|contacts)(?:\/|$)/.test(path)) {
+    headers["X-Hivelane-Account"] = state.me.account_id;
+  }
   const personal = /^\/(?:requests|search|recommendations|conversations|v1\/(?:evaluations|matching\/sessions))(?:[/?]|$)/.test(path)
     || path.startsWith("/agents?");
   if (actor || personal) headers["X-Hivelane-Actor"] = actor || "personal";
@@ -113,6 +116,9 @@ function name(id) {
     || state.agents.find((a) => a.id === id)?.name || "Agent";
 }
 function showLogin() {
+  if (location.hash.startsWith("#network/invite/") && !networkInvite(location.hash)) {
+    history.replaceState(null, "", "#network/invite");
+  }
   if (mounted) {
     location.replace("/sign-in" + profileDestination());
     return;
@@ -202,15 +208,16 @@ form("password-form", async (data) => {
   $("password-form").reset();
   await completeLogin();
 });
-$("logout").onclick = () =>
-  run(async () => {
-    await api("/auth/session", "DELETE");
-    state.authEpoch += 1;
-    dashboard.clear();
-    location.assign("/");
-  });
+async function signOut(next = "/") {
+  await api("/auth/session", "DELETE");
+  state.authEpoch += 1;
+  dashboard.clear();
+  location.assign(next);
+}
+$("logout").onclick = () => run(() => signOut());
 function resetPage() {
   dashboard.clear();
+  network.clearInvite();
   $("contact-dialog").close();
   $("service-detail").close();
   notice();
@@ -218,6 +225,10 @@ function resetPage() {
   for (const item of document.querySelectorAll(".tab")) item.hidden = true;
 }
 async function manage(hash) {
+  if (hash.startsWith("#network/invite/") && !networkInvite(hash)) {
+    hash = "#network/invite";
+    history.replaceState(null, "", hash);
+  }
   const section = setupSection(hash) || (hash === "#settings/imports" ? "profile" :
     hash === "#settings/connectors" ? "sources" :
     hash === "#settings/indexers" ? "indexers" : null);
@@ -231,7 +242,9 @@ async function manage(hash) {
   if (tab === "board") return loadBoard();
   if (tab === "network") {
     $("contact-user-id").textContent = "@" + state.me.username;
-    state.ownedAgents = (await api("/v1/identity/agents")).agents;
+    if (!hash.startsWith("#network/invite") && hash !== "#network/share") {
+      state.ownedAgents = (await api("/v1/identity/agents")).agents;
+    }
     if (location.hash === hash) await network.load();
     return;
   }
@@ -593,6 +606,11 @@ const admin = createAdmin({ $, api, form, node, button, notice, run });
 const community = createCommunity({ $, api, node, button, form, notice, run, openNetwork });
 const network = createNetwork({
   $, api, node, button, notice, run, loadContacts: community.loadContacts,
+  account: () => state.me,
+  switchAccount: () => {
+    const code = networkInvite(location.hash);
+    if (code) return signOut("/sign-in#network/invite/" + code);
+  },
   workers: (offerings, connections, only, includeOwn = false) => {
     const owned = new Set(state.ownedAgents.map(agent => agent.id));
     const byAgent = new Map();

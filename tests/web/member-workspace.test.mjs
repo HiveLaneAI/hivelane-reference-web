@@ -105,7 +105,7 @@ test("Friend filters only search visible rows. Requests and matching preferences
   assert.equal(writes().at(-1).path, "/account/contacts/rc/accept");
   await go("#network/requests");
   await click("#contacts-list button", "Decline");
-  assert.equal(writes().at(-1).path, "/account/contacts/rc");
+  assert.equal(writes().at(-1).path, "/account/contacts/rc?pending_only=true");
   await go("#network/add");
   assert.equal($("friend-request-form").closest("section").hidden, false);
   await state.actions["friend-request-form"]({ target: "invited@example.invalid" });
@@ -114,7 +114,7 @@ test("Friend filters only search visible rows. Requests and matching preferences
   assert.equal($("friends-sent").getAttribute("aria-current"), "page");
   assert.equal($("contacts-list").querySelector("a"), null);
   await click("#contacts-list button", "Cancel request");
-  assert.deepEqual(writes().at(-1), { path: "/account/contacts/req", method: "DELETE", body: undefined });
+  assert.deepEqual(writes().at(-1), { path: "/account/contacts/req?pending_only=true", method: "DELETE", body: undefined });
 });
 
 test("Removing a friend requires confirmation, and cancel makes no request", async t => {
