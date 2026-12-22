@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
+import { confirmFromMessage } from "./invite-onboarding.mjs";
 
 // No external API URL, production data, inherited server settings or email provider.
 async function platform(t) {
@@ -31,7 +32,7 @@ class Server(uvicorn.Server):
 
 Server(uvicorn.Config(create_app(), log_level="warning", access_log=False, timeout_graceful_shutdown=3)).run(sockets=[sock])
 `], {
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: ["ignore", "pipe", "ignore"],
     env: { HIVELANE_DATA_DIR: resolve(data), HIVELANE_PASSWORD_SIGNUP_ENABLED: "1",
       HIVELANE_WEB_DIR: resolve(process.env.HIVELANE_TEST_OFFICIAL_WEB || "public") },
   });
@@ -275,4 +276,8 @@ test("Real owner sessions use a share link and a code without auto-adding anyone
   await counts(river, 1, 0, 0);
   await counts(maya, 0, 0, 0);
   assert.equal(sends, 4);
+});
+
+test("One copied invitation takes a new user through OAuth and MCP to two explicit friend confirmations", async t => {
+  await confirmFromMessage(t, await platform(t));
 });

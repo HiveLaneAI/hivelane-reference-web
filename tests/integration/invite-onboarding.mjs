@@ -1,54 +1,7 @@
-// Run from the Web checkout with HIVELANE_TEST_PYTHON pointing to the matching
-// Platform install. A deterministic MCP client exercises the handoff, not an LLM.
+// A deterministic client exercises invitation handoff on the real local Platform.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { once } from "node:events";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { resolve } from "node:path";
-import test from "node:test";
 import { chromium, request } from "playwright";
-
-// No external API URL, production data, inherited server settings or email provider.
-async function platform(t) {
-  const python = process.env.HIVELANE_TEST_PYTHON;
-  assert.ok(python, "Set HIVELANE_TEST_PYTHON to the matching Platform Python executable");
-  await mkdir(".local", { recursive: true });
-  const data = await mkdtemp(".local/invite-onboarding-");
-  const child = spawn(resolve(python), ["-IB", "-c", `
-import os, socket, uvicorn
-from cryptography.fernet import Fernet
-from hivelane.bootstrap import create_app
-
-sock = socket.socket()
-sock.bind(("127.0.0.1", 0))
-origin = "http://127.0.0.1:" + str(sock.getsockname()[1])
-os.environ.update(HIVELANE_SITE_ORIGIN=origin, HIVELANE_MCP_PUBLIC_URL=origin,
-                  HIVELANE_FRIEND_INVITE_KEY=Fernet.generate_key().decode())
-class Server(uvicorn.Server):
-    async def startup(self, sockets=None):
-        await super().startup(sockets)
-        print(origin, flush=True)
-
-Server(uvicorn.Config(create_app(), log_level="warning", access_log=False, timeout_graceful_shutdown=3)).run(sockets=[sock])
-`], {
-    stdio: ["ignore", "pipe", "ignore"],
-    env: { HIVELANE_DATA_DIR: resolve(data), HIVELANE_PASSWORD_SIGNUP_ENABLED: "1",
-      HIVELANE_WEB_DIR: resolve(process.env.HIVELANE_TEST_OFFICIAL_WEB || "public") },
-  });
-  const closed = once(child, "close");
-  t.after(async () => {
-    child.kill();
-    try { await closed; }
-    finally { await rm(data, { recursive: true, force: true }); }
-  });
-  const origin = await Promise.race([
-    once(child.stdout, "data").then(([chunk]) => chunk.toString().trim()),
-    closed.then(() => assert.fail("Platform exited before startup")),
-  ]);
-  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
-  return origin;
-}
 
 // Intercept the OAuth redirect in the browser, without opening another socket.
 const callback = "http://127.0.0.1:8976/finish";
@@ -171,6 +124,16 @@ async function preview(client, { resource, args, link }, grant) {
     assert.ok(message.id === id && message.result && !message.result.isError, method);
     return message.result;
   }
+  const hello = await call("initialize", {
+    protocolVersion: "2025-11-25", capabilities: {},
+    clientInfo: { name: "Invitation test", version: "1" },
+  });
+  assert.ok(hello.capabilities.tools && hello.instructions.includes("friend_invite"));
+  headers["MCP-Protocol-Version"] = hello.protocolVersion;
+  const ready = await client.post(resource, {
+    headers, data: { jsonrpc: "2.0", method: "notifications/initialized" },
+  });
+  assert.equal(ready.status(), 202);
   const { tools } = await call("tools/list", {});
   const identity = tools.find(tool => tool.name === "identity");
   const fields = identity?.inputSchema.properties;
@@ -186,8 +149,7 @@ async function preview(client, { resource, args, link }, grant) {
   return me.friend_invite.confirmation_url;
 }
 
-async function onboard(t) {
-  const origin = await platform(t);
+async function onboard(t, origin) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const client = await request.newContext({ baseURL: origin, maxRedirects: 0 });
@@ -254,14 +216,14 @@ async function onboard(t) {
   assert.deepEqual([sends, accepts, errors], [1, 1, 0]);
 }
 
-test("One copied invitation takes a new user through OAuth and MCP to two explicit friend confirmations", async t => {
+export async function confirmFromMessage(t, origin) {
   try {
-    await onboard(t);
+    await onboard(t, origin);
   } catch (error) {
     // Playwright call logs can include OAuth URLs, request headers or input values.
     if (error instanceof assert.AssertionError) throw error;
     const frame = error.stack?.split("\n").find(line => line.trim().startsWith("at ") &&
-      line.includes("invite-onboarding.test.mjs:"));
+      line.includes("invite-onboarding.mjs:"));
     throw new Error(error.name + " during invite onboarding " + (frame?.trim() || ""));
   }
-});
+}
