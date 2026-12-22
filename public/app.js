@@ -1,5 +1,5 @@
 "use strict";
-import { findBrief, isWorkspaceRoute, networkInvite, workspaceReturn } from "./workspace-route.js";
+import { browserInviteHash, findBrief, isWorkspaceRoute, networkInvite, workspaceReturn } from "./workspace-route.js";
 import { createPlatformConsole } from "./platform.js";
 import { setupSection } from "./agent-setup.js";
 import { createAdmin } from "./admin.js";
@@ -8,6 +8,14 @@ import { createCommunity } from "./community.js";
 import { createAgentViews } from "./workspace/agent-views.js";
 import { mountLive } from "./workspace/live.js";
 import { createNetwork, isNetworkRoute } from "./network.js";
+
+function stripInviteReference() {
+  const hash = browserInviteHash(location.hash);
+  if (hash !== location.hash) history.replaceState(null, "", hash);
+}
+stripInviteReference();
+window.addEventListener("hashchange", stripInviteReference);
+
 const $ = (id) => document.getElementById(id);
 let mounted = false;
 const state = {

@@ -9,7 +9,8 @@ const origin = "https://web.test";
 const base = "/api/account/friend-invites";
 const code = "7KMP-4TQW-8NXR";
 const link = origin + "/app#network/invite/" + code;
-const ref = "0123456789abcdef".repeat(2);
+const ref = "vS9E6QfV_-ABcdefGh1234";
+const privateLink = link + "." + ref;
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 
 async function open(t, hash, username, width, config = { enabled: true, server_url: origin + "/mcp" }) {
@@ -59,6 +60,11 @@ async function open(t, hash, username, width, config = { enabled: true, server_u
     return route.fulfill({ status: 404 });
   });
   await page.addInitScript(() => {
+    const original = window.fetch;
+    window.fetch = (...args) => {
+      window.firstHref ??= location.href;
+      return original(...args);
+    };
     Object.defineProperty(navigator, "share", { configurable: true, value: async data => {
       window.attemptedShare = data;
       throw new DOMException("Canceled", "AbortError");
@@ -96,11 +102,8 @@ test("Canceling mobile share and blocking the clipboard still leave the same inv
     const value = await fallback.inputValue();
     if (expected) assert.equal(value, expected);
     else {
-      assert.ok(value.includes(link) && value.includes(origin + "/mcp"));
-      assert.ok(value.includes('identity({"friend_invite":"' + code + '","invite_ref":"' + ref + '"})'));
-      assert.match(value, /friend_invite\.confirmation_url/);
-      assert.match(value, /Send friend request.*Accept/s);
-      assert.doesNotMatch(value, /cookie|authorization|password|token/i);
+      assert.deepEqual(value.split("\n"), ["Let’s connect on Hivelane.", privateLink, "MCP · " + origin + "/mcp"]);
+      assert.doesNotMatch(value, /Grok|identity|OAuth|setup|invite_ref|friend_invite|role|confirm/i);
     }
     assert.ok(await fallback.evaluate(e => !e.disabled && e.selectionEnd - e.selectionStart === e.value.length));
     assert.ok(await panel.evaluate(e => e.scrollWidth <= e.clientWidth + 1));
@@ -122,6 +125,20 @@ test("An instance without hosted MCP keeps the invite web-only and usable", asyn
   assert.equal(await panel.locator("textarea").inputValue(), link);
   await button(page, "Copy code").click();
   assert.equal(await panel.locator("textarea").inputValue(), code);
+});
+
+test("A private link loses the agent reference before browser sign-in checks or sharing", async t => {
+  const { page, calls } = await open(t, new URL(privateLink).hash, "maya", 360);
+  const send = button(page, "Send friend request");
+  await send.waitFor();
+  assert.equal(await page.evaluate(() => window.firstHref), link.replace("/app#", "/sign-in#"));
+  assert.equal(page.url(), link);
+  assert.deepEqual(calls, [{ method: "POST", path: base + "/preview", data: { code } }]);
+  await page.evaluate(value => { location.hash = value; }, new URL(privateLink).hash);
+  await page.waitForURL(link);
+  await send.waitFor();
+  assert.ok(await page.evaluate(ref => !JSON.stringify([localStorage, sessionStorage, history.state]).includes(ref), ref));
+  assert.ok(calls.every(call => call.path.endsWith("/preview") && !JSON.stringify(call).includes(ref)));
 });
 
 test("Malformed text stays local. A failed confirmation never shows a pending request", async t => {
@@ -183,7 +200,7 @@ test("Registration and canceled Google sign-in preserve only a trusted OAuth con
       errors.push("Unexpected origin");
       return route.abort();
     }
-    if (path === "/sign-in") return route.fulfill({ path: resolve(root, "index.html") });
+    if (path === "/sign-in" || path === "/app") return route.fulfill({ path: resolve(root, "index.html") });
     if (path === "/google-callback") return route.fulfill({ path: resolve(root, "google-callback.html") });
     if (path.startsWith("/assets/")) return route.fulfill({ path: resolve(root, path.slice(8)) });
     if (path + url.search === consent) return route.fulfill({ contentType: "text/html", body: "<h1>Confirm access</h1>" });
@@ -195,6 +212,13 @@ test("Registration and canceled Google sign-in preserve only a trusted OAuth con
     return route.fulfill({ status: 404 });
   });
 
+  await page.goto(privateLink);
+  await page.locator("#auth-sign-up").click();
+  assert.equal(page.url(), link.replace("/app#", "/sign-in?mode=register#"));
+  await page.locator("#google-sign-in").click();
+  const back = page.locator("#google-callback-return");
+  await back.waitFor();
+  assert.equal(await back.getAttribute("href"), link.slice(origin.length).replace("/app#", "/sign-in#"));
   await page.goto(start);
   await page.locator("#auth-sign-up").click();
   assert.match(await page.locator("#auth-intro").innerText(), /agent.*access/i);

@@ -10,33 +10,31 @@ const origin = "https://preview.example";
 const code = "7KMP-4TQW-8NXR";
 const hash = "#network/invite/" + code;
 const link = origin + "/app" + hash;
-const ref = "0123456789abcdef".repeat(2);
+const ref = "vS9E6QfV_-ABcdefGh1234";
+const privateLink = link + "." + ref;
 
-test("A new agent gets one private invite, the matching MCP instructions and both human decisions", () => {
+test("Copy for agent contains just a greeting, a private link and the MCP address", () => {
   const config = { enabled: true, server_url: origin + "/mcp", setup_prompt: "Unrelated setup instructions" };
   const invite = inviteText(code, origin, config, ref);
   assert.equal(invite.link, link);
+  assert.equal(invite.code, code);
   assert.doesNotMatch(invite.text, /MCP|agent|identity/i);
-  const { agent } = invite;
-  assert.deepEqual(agent.match(/https?:\/\/\S+/g), [link, config.server_url]);
-  assert.match(agent, /sign in|register/i);
-  assert.match(agent, /OAuth.*Find help.*Both/);
-  assert.ok(agent.includes('identity({"friend_invite":"' + code + '","invite_ref":"' + ref + '"})'));
-  assert.equal(agent.split(ref).length, 2);
   assert.ok(!invite.text.includes(ref));
-  for (const unknown of [undefined, "bad", ref + "\n", "a".repeat(33)]) {
+  assert.deepEqual(invite.agent.split("\n"), ["Let’s connect on Hivelane.", privateLink, "MCP · " + config.server_url]);
+  for (const unknown of [undefined, "bad", ref + "\n", ref.slice(1), ref.replace("_", "/"), "a".repeat(23)]) {
     const legacy = inviteText(code, origin, config, unknown).agent;
-    assert.ok(legacy.includes('identity({"friend_invite":"' + code + '"})'));
-    assert.doesNotMatch(legacy, /invite_ref/);
+    assert.deepEqual(legacy.split("\n"), ["Let’s connect on Hivelane.", link, "MCP · " + config.server_url]);
   }
-  assert.ok(agent.includes('preview_friend_invite({"code":"' + code + '"})'));
-  assert.match(agent, /identity.*username.*agent_name.*agent_id/s);
-  assert.match(agent, /friend_invite\.confirmation_url/);
-  assert.match(agent, /friend_invite\.inviter_username/);
-  assert.match(agent, /unavailable.*stop/i);
-  assert.match(agent, /skip role questions.*Routines.*services/i);
-  assert.match(agent, /Send friend request.*Accept/s);
-  assert.doesNotMatch(agent, /Unrelated setup instructions|cookie|password|token|authorization/i);
+});
+
+test("Private links only yield an ordinary code on their own site", () => {
+  assert.equal(invitationCode(privateLink, origin), code);
+  for (const bad of [privateLink.replace("preview.", "evil."), privateLink.replace("/app", "/path/../app"),
+    privateLink.replace("#", "?lookup=1#"), code + "." + ref, privateLink.slice(0, -1),
+    privateLink + "/x", privateLink + ".", privateLink + "X", privateLink + "?next=offsite",
+    privateLink.replace(code, "7KMP4TQW8NXR"), privateLink.replace("_", "%5F")]) {
+    assert.equal(invitationCode(bad, origin), null);
+  }
 });
 
 test("An unavailable, mismatched or insecure MCP endpoint can never receive the private invite", () => {

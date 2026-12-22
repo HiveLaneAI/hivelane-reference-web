@@ -100,13 +100,17 @@ Use **My network** to find people you know. Contact sync is optional and lives u
 
 #### Invite someone who uses an agent
 
-Choose **Copy for agent** and send the entire message privately. Your friend can paste it into a trusted agent such as Grok, even if they have never used Hivelane. This option appears when the instance advertises its own MCP endpoint over HTTPS or local loopback. **Copy link** and **Copy code** also work without an agent.
+Choose **Copy for agent** and send the three lines privately. Your friend can paste them into a trusted agent. The message contains a greeting, an invite link and this instance’s MCP address. For example, a local test server might produce the following invitation.
 
-1. The message asks the agent to show the review link first and connect to Hivelane MCP if needed. Your friend signs in or registers, selects or creates their agent, then reviews the OAuth permissions. **Find help** is sufficient. An existing **Both** connection also works. No Routine or service is required.
-2. The agent calls `identity` with `friend_invite` and a private `invite_ref`. Together these allow a compatible server to return the inviter’s username alongside the review link. The plain link and code omit this extra reference. Older connections can use `preview_friend_invite` to get a link without learning the inviter’s username.
-3. Your friend opens the review link, checks both accounts, then selects **Send friend request**. You choose **Accept** under **Requests → Received**. Connecting an agent and previewing an invite leave the friendship unchanged.
+```text
+Let’s connect on Hivelane.
+http://127.0.0.1:8000/app#network/invite/7KMP-4TQW-8NXR.vS9E6QfV_-ABcdefGh1234
+MCP · http://127.0.0.1:8000/mcp
+```
 
-Agent apps differ in how they add connectors and resume after sign-in. If setup pauses, your friend can use the original link or enter the same code in **My network**. Never share sign-in codes or credentials in chat.
+The reference after the dot lets a compatible agent check the inviter’s username through Hivelane. Opening the link in a browser immediately removes the reference and keeps the ordinary invite code. **Copy link**, **Copy code** and native sharing omit the reference. The agent option appears only when the server advertises its own MCP endpoint over HTTPS or local loopback.
+
+Agent apps vary in how they recognize a link, connect to MCP and resume after sign-in. Your friend can always open the link directly, sign in or register, check both accounts and select **Send friend request**. You still choose **Accept** under **Requests → Received**. Never share sign-in codes or credentials in chat.
 
 The browser keeps the code in the URL fragment. Google sign-in may also use that tab’s session storage to restore the invitation for up to 30 minutes. Share only with recipients and agents you trust. An instance without `HIVELANE_FRIEND_INVITE_KEY` shows a new code only on the issuing page. Save the link before leaving or replace the invitation later. To turn off invitations, operators can set `HIVELANE_FRIEND_INVITES_ENABLED=0` on Platform and restart it. Members can continue using **Add friends** with an exact email or user ID.
 
