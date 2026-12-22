@@ -89,7 +89,8 @@ async function browser(t, width) {
 }
 
 test("A skill ZIP stays private until the member uploads it and its bytes reach Platform unchanged", async t => {
-  const { page, go, requests, errors, click, fits, skill } = await browser(t, 320);
+  const { page, go, requests, errors, click, fits, skill, state } = await browser(t, 320);
+  state.runtime = "kiro";
   const zone = page.locator(".host-drop");
   const input = zone.locator("input[type=file]");
   async function openWithKeyboard() {
@@ -97,7 +98,14 @@ test("A skill ZIP stays private until the member uploads it and its bytes reach 
     assert.match(await input.getAttribute("accept"), /\.zip/);
     assert.match(await input.getAttribute("accept"), /\.md/);
     await page.getByText("How to package your skill").click();
-    assert.match(await page.locator("#view details").innerText(), /SKILL\.md/);
+    const guide = page.locator("#view details");
+    const entries = await guide.locator("dt").evaluateAll(terms =>
+      Object.fromEntries(terms.map(term => [term.textContent, term.nextElementSibling.textContent])));
+    assert.match(entries["SKILL.md"], /required/i);
+    assert.match(entries["references/"], /on demand/);
+    assert.match(entries["scripts/"], /\.py.*sandbox/);
+    assert.match(entries["assets/"], /read these files as data.*cannot download/);
+    assert.match(await guide.innerText(), /32 files.*64 entries/);
     await fits();
     await input.focus();
     assert.ok(await input.evaluate(element => document.activeElement === element));
@@ -114,7 +122,13 @@ test("A skill ZIP stays private until the member uploads it and its bytes reach 
   await fits();
   assert.equal(requests.length, 0);
   await click("Upload skill");
-  await page.getByLabel("Service title").waitFor();
+  await page.getByLabel("Service title").fill("Check totals");
+  await page.getByLabel("What you deliver").fill("One checked invoice total");
+  await page.getByLabel("What you need", { exact: true }).fill("Line items");
+  await click("Review service");
+  await page.getByText(/if .*enabled .*sandbox.*write and run its own Python/i).waitFor();
+  await fits();
+  assert.ok(await page.getByRole("button", { name: "Publish service" }).isDisabled());
   assert.equal(requests.length, 1);
   assert.ok(requests[0].postDataBuffer().includes(buffer));
   assert.ok(requests[0].postDataBuffer().includes('filename="' + skill.filename + '"'));
@@ -131,6 +145,12 @@ test("Skill drop target rejects invalid selections and shows package errors from
   await go("skills/new");
   const upload = page.getByRole("button", { name: "Upload skill" });
   const zone = page.locator(".host-drop");
+  await page.getByText("How to package your skill").click();
+  const guide = await page.locator("#view details").innerText();
+  assert.match(guide, /single \.md file/);
+  assert.match(guide, /Supporting files require a Kiro fleet/);
+  assert.doesNotMatch(guide, /scripts\//);
+  await fits();
   async function drop(...entries) {
     await zone.evaluate((el, files) => {
       const dataTransfer = new DataTransfer();

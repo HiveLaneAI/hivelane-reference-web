@@ -71,8 +71,17 @@
 .host-form[aria-busy=true] .host-drop+.status { color:var(--muted) }
 .host-format { font-size:13px;color:var(--muted) }
 .host-format summary { width:fit-content;cursor:pointer;color:var(--deep);font-weight:500 }
-.host-format ul { padding-left:20px;margin:8px 0 0;line-height:1.6 }
-.host-format li+li { margin-top:4px }
+.host-format p { margin-top:8px }
+.host-format dl {
+  display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;margin:12px 0;
+  padding:14px 16px;background:var(--sage);border-radius:12px;line-height:1.55;
+}
+.host-format dt { font-weight:550;color:var(--deep) }
+.host-format dd { margin:0 }
+@media(max-width:560px){
+  .host-format dl { grid-template-columns:minmax(0,1fr);gap:2px }
+  .host-format dd+dt { margin-top:8px }
+}
 .host-transcript article { padding-block:20px;border-bottom:1px solid var(--rule) }
 .host-transcript p { margin-top:8px }
 @media(max-width:700px){
