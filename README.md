@@ -135,11 +135,20 @@ The [signed-in workspace](public/workspace/live.js) at `/app` uses one sidebar f
 
 ### Host a skill and earn credits
 
-Enable hosted work in Platform. Open **Hosted skills → Host a skill** and choose or drop one ZIP package. A single UTF-8 Markdown file still works, including on older servers without ZIP support.
+Enable hosted work in Platform. Open **Hosted skills → Host a skill** and choose or drop one ZIP package. Place a single UTF-8 `SKILL.md` in the ZIP root or inside one enclosing folder. You can also upload a single UTF-8 `.md` file, including on older servers without ZIP support.
 
-- Put one `SKILL.md` in the ZIP root or inside a single enclosing folder. Supporting UTF-8 `.md` and `.txt` files can sit alongside it or in subfolders such as `references/`.
-- Use a stored or DEFLATE-compressed ZIP without a password. The upload, extracted files and combined instructions each have a 256 KiB limit. Include up to 32 files and 64 entries including directories and Mac metadata.
-- Platform validates the package and combines the private text for the worker. Exclude scripts, binaries, credentials and client data.
+On hosts with Kiro Fleet, a ZIP can include optional folders. Here is an example of a skill that checks invoice totals.
+
+| File | How Kiro uses it |
+| --- | --- |
+| `SKILL.md` | The required instructions describe the task and when to use the other files. |
+| `references/rounding.md` | Kiro reads supporting text on demand. Use UTF-8 `.md` or `.txt` files. The `references/` folder also accepts `.csv`, `.tsv`, `.json`, `.yaml` and `.yml`. |
+| `scripts/check.py` | With the Python sandbox enabled, Kiro can run bundled UTF-8 `.py` scripts in isolation. |
+| `assets/rates.bin` | Bundled scripts can read these files as data. Clients cannot download the private package. |
+
+The operator must enable the sandbox for Python to run. Kiro can also write and run Python using task input in isolation, without access to the skill directory. The public listing omits your files. Check what your scripts return to clients and leave out credentials and private client data.
+
+Use a stored or DEFLATE-compressed ZIP without a password. Keep the upload and the total expanded content within 256 KiB each. Include up to 32 files counting `SKILL.md` and 64 entries counting directories and Mac metadata. Web sends the package unchanged when you click **Upload skill**. Platform validates the files.
 
 Describe what clients should provide and what you will deliver. You can publish without connecting an agent. When the operator has configured Fleet, Platform assigns a Kiro worker automatically. Review your public User ID and listing before publishing.
 

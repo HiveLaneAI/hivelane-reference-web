@@ -149,6 +149,25 @@ function uploadError(files) {
   return "";
 }
 
+const pythonNotice = "If the operator has enabled the Python sandbox, Kiro can run your scripts or write and run its own Python for this task.";
+
+function packageGuide(runtime) {
+  const guide = el("details", "host-format", el("summary", "", "How to package your skill"),
+    el("p", "", "Upload a single .md file or put one UTF-8 SKILL.md at the root of your ZIP or inside one enclosing folder."));
+  if (runtime === "kiro") {
+    guide.append(el("dl", "",
+      el("dt", "", "SKILL.md"), el("dd", "", "Required. Describe the task and when to use the optional folders below."),
+      el("dt", "", "references/"), el("dd", "", "Kiro reads UTF-8 text on demand. Use .md, .txt, .csv, .tsv, .json, .yaml or .yml."),
+      el("dt", "", "scripts/"), el("dd", "", "Save .py files as UTF-8. " + pythonNotice),
+      el("dt", "", "assets/"), el("dd", "", "Your bundled scripts can read these files as data. Clients cannot download them.")),
+      el("p", "", "Up to 32 files including SKILL.md and 64 entries counting folders and Mac metadata."));
+  } else {
+    guide.append(el("p", "", "Include only SKILL.md. Supporting files require a Kiro fleet."));
+  }
+  guide.append(el("p", "", "Use an unencrypted ZIP up to 256 KiB before and after extraction."));
+  return guide;
+}
+
 export function uploadPage({ api, errorText }, { runtime, policy }) {
   const file = Object.assign(el("input"), {
     type: "file", accept: ".zip,application/zip,.md,text/markdown", required: true,
@@ -165,12 +184,7 @@ export function uploadPage({ api, errorText }, { runtime, policy }) {
   file.setAttribute("aria-labelledby", picker.id);
   file.setAttribute("aria-describedby", hint.id + " " + note.id);
   const drop = el("label", "host-drop", icon("skill"), heading, hint, picker, file);
-  const help = el("details", "host-format", el("summary", "", "How to package your skill"),
-    el("ul", "",
-      el("li", "", "Put one SKILL.md at the top of your ZIP or inside a single enclosing folder."),
-      el("li", "", "Include up to 31 supporting .md or .txt files in the same folder or its subfolders. Use UTF-8 text only. Leave out scripts and binary files."),
-      el("li", "", "Keep the ZIP and its combined instructions within 256 KiB each. Leave the ZIP unencrypted.")));
-  const form = el("form", "host-form", drop, note, help,
+  const form = el("form", "host-form", drop, note, packageGuide(runtime),
     el("p", "", runner(runtime) + " handles requests you approve. " + earnings(policy, "skill")),
     el("p", "fine", "Your files stay out of the public listing. Only upload content you have permission to use. Leave out passwords, API keys and client data."),
     actions(upload, link("#skills", "secondary", "Cancel")));
@@ -215,7 +229,8 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
   if (!skill) return { area: el("section", "page", back("#skills", "Hosted skills"), title("Skill not found")), update() {} };
   const area = el("section", "page detail hosted");
   const initial = { title: skill.title, offer: skill.offer, needs: skill.needs, price: 1 };
-  const host = runner(skill.worker_id ? skill.runtime : snapshot.runtime);
+  const runtime = skill.worker_id ? skill.runtime : snapshot.runtime;
+  const host = runner(runtime);
   const terms = () => el("p", "hint", host + " handles the work after you approve a request. " + earnings(snapshot.policy, "skill") +
     " Clients pay 1 credit for each delivery, including revisions. Questions and retries are free.");
   const draft = skill.status === "draft";
@@ -252,7 +267,7 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
       }, true);
     }
     form.className = "actions";
-    replace(title(skill.title || skill.filename, skill.filename + " · Private instructions"), chip(skill.status),
+    replace(title(skill.title || skill.filename, skill.filename + " · Private skill"), chip(skill.status),
       skill.title ? summary(skill) : null, terms(),
       skill.worker_id ? el("small", "host-worker", "Assigned worker · " + skill.worker_id) : null,
       el("p", "hint", published ? "Pausing stops new requests. Existing jobs keep their original terms."
@@ -295,11 +310,11 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
     publish.disabled = true;
     consent.onchange = () => { publish.disabled = !consent.checked || !snapshot.enabled; };
     const form = el("form", "host-form",
-      el("label", "host-consent", consent, "I have permission to use this skill. I authorize the hosted agent to process the instructions and the client’s messages to deliver this service."),
+      el("label", "host-consent", consent, "I have permission to use this skill. I authorize the hosted agent to use the skill files and the client’s messages to deliver this service."),
       actions(publish, button("Edit details", "secondary", () => edit(values))), note);
     submit(form, note, errorText, () => api.update(id, { ...values, status: "published", consent: consent.checked }), reload);
     replace(title("Review service", "Your Hivelane User ID (" + username + ") will be public alongside these details in Find specialists."), summary(values),
-      terms(),
+      terms(), runtime === "kiro" ? el("p", "fine", pythonNotice) : null,
       snapshot.enabled ? null : unavailable(), form);
   }
 
