@@ -476,7 +476,7 @@ test("The lower rail shows spendable credits and Dashboard leaves accounting to 
   const packs = page.getByRole("link", { name: "View credit packs" });
   await packs.waitFor();
   assert.equal(await packs.getAttribute("href"), "#credits/top-up");
-  assert.match(await page.locator(".credit-funding").innerText(), /Payments are disabled pending Creem approval.*won’t place an order/);
+  assert.match(await page.locator(".credit-funding").innerText(), /Check availability and pricing.*won’t place an order/);
   assert.equal(await page.locator('#view a[href="#settings/billing"]').count(), 0);
   await page.getByText("3 credits added",{exact:true}).click();
   await page.getByText(/added to your balance/).waitFor();
@@ -493,6 +493,64 @@ test("Creem receipts open from Credits and stay separate from real payments and 
   await page.getByText("Receipt " + taskId, { exact: true }).waitFor();
   await page.getByText(/Creem test checkout. No real payment was taken/).waitFor();
   assert.equal(await page.locator('#view a[href*="jobs/"], #view a[href*="task/"]').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test("Live Creem refunds subtract credits and link to the original top-up, even at a negative balance", async t => {
+  const { page, state, errors, go, fits } = await browser(t, 350);
+  const entry = { environment: "live", channel: "creem", status: "completed", peer: "Creem" };
+  state.wallet.available = -1.5;
+  state.wallet.activity = [
+    { ...entry, id: skillId, checkout_ref: taskId, side: "refund", amount: 120, title: "Credit top-up refund", updated_at: 43 },
+    { ...entry, id: taskId, side: "preload", amount: 600, title: "Plus credit pack", updated_at: 42 },
+  ];
+  await go("credits");
+  await page.getByText("600 credits added", { exact: true }).waitFor();
+  assert.doesNotMatch(await page.locator("#view").innerText(), /test top-up/i);
+  assert.equal(await page.locator(".host-balance strong").first().innerText(), "-1.5");
+  await fits();
+  await page.getByText("−120 credits", { exact: true }).click();
+  await page.getByText("Receipt " + skillId, { exact: true }).waitFor();
+  assert.doesNotMatch(await page.locator("#view").innerText(), /test checkout|No real payment/);
+  await page.getByRole("link", { name: "View original top-up" }).click();
+  await page.getByText("Receipt " + taskId, { exact: true }).waitFor();
+  assert.equal(await page.locator('#view a[href*="jobs/"], #view a[href*="task/"]').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test("A checkout return waits for a matching wallet receipt, then updates on delivery and refund", async t => {
+  const { page, state, errors, requests, go, fits } = await browser(t, 350);
+  const event = Promise.withResolvers();
+  await page.route("**/api/v1/hosted/events", async route => {
+    await event.promise;
+    await route.fulfill({ contentType: "text/event-stream",
+      body: 'data: {"account_id":"owner","revision":2,"available_credits":10}\n\n' });
+  });
+  state.wallet.available = 10;
+  state.wallet.activity = [{ id: taskId, side: "preload", channel: "preload", status: "completed", amount: 10 }];
+  await go("credits/return/" + taskId);
+  await page.getByText("No payment confirmed yet", { exact: true }).waitFor();
+  assert.equal(await page.locator(".credit-amount").textContent(), "10");
+  assert.equal(await page.locator("#view").getByText(/credits added/).count(), 0);
+  await fits();
+  const entry = { environment: "live", channel: "creem", status: "completed", amount: 275, peer: "Creem" };
+  state.wallet.activity = [{ ...entry, id: taskId, side: "preload", title: "Standard credit pack", updated_at: 42 }];
+  state.wallet.available = 285;
+  state.revision = 1;
+  await page.getByRole("button", { name: "Refresh status" }).click();
+  await page.getByText("275 credits added", { exact: true }).waitFor();
+  assert.equal(await page.locator(".credit-amount").textContent(), "285");
+  assert.equal(await page.getByRole("button", { name: "Refresh status" }).count(), 0);
+  state.wallet.activity.unshift({ ...entry, id: skillId, checkout_ref: taskId, side: "refund", title: "Refund", updated_at: 43 });
+  state.wallet.available = 10;
+  state.revision = 2;
+  event.resolve();
+  const refund = page.getByRole("link", { name: /Refund.*−275 credits/ });
+  await refund.waitFor();
+  assert.equal(await page.locator(".credit-amount").textContent(), "10");
+  await refund.click();
+  await page.getByText("Receipt " + skillId, { exact: true }).waitFor();
+  assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
 });
 

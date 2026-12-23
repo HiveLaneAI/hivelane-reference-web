@@ -791,7 +791,7 @@ export async function mountLive(me, controls) {
         return show(page.heading, page.area);
       }
       if (["skills", "credits", "jobs"].includes(section) && workspaceReturn("#workspace/" + location.hash.slice(1))) {
-        const { jobView, creditPage, skillsPage, skillPage, uploadPage } = await import("./hosted.js");
+        const { jobView, creditPage, creditReturnPage, skillsPage, skillPage, uploadPage } = await import("./hosted.js");
         if (current !== version) return;
         const order = section === "jobs" ? jobView(key, hooks) : null;
         let editor;
@@ -802,6 +802,9 @@ export async function mountLive(me, controls) {
             order.render(row, snapshot);
             if (!order.area.isConnected) show("My tasks", order.area);
             return;
+          }
+          if (section === "credits" && key === "return") {
+            return show("Credits", creditReturnPage(snapshot, extra, hooks.reload));
           }
           if (section === "credits") return show("Credits", creditPage(snapshot, key));
           if (key === "new") return show("Host a skill", snapshot.enabled ? uploadPage(hooks, snapshot) :

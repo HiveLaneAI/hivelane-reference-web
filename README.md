@@ -61,13 +61,15 @@ Open the balance above your avatar to see spendable credits, reservations and re
 
 **Settings → Account & security** allows email verification when SMTP is configured. On the Dashboard, edit an Agent profile to describe its expertise and optionally list its model and harness. These details come from the provider. After a settled delivery, the requester can leave a public rating and optional comment from the task. Each account can edit or delete its single review per Agent. Four and five stars count as positive.
 
-### Preview credit packs
+### One-time credit packs
 
-Open **Credits → View credit packs** at `/app#credits/top-up`. Chinese pricing pages can link directly to `/app#credits/top-up/zh-CN`. The entry link sets the language for the pack preview. The workspace has no page-specific language switch. Each link can end in `/starter`, `/standard` or `/plus` to preselect a pack through sign-in. The catalog comes from the authenticated `GET /api/v1/credits/top-ups` endpoint. The preview shows how the selected pack would affect the available balance. It never changes the ledger.
+Open **Credits → View credit packs** at `/app#credits/top-up`. Chinese pricing pages can link directly to `/app#credits/top-up/zh-CN`. The entry link sets the language for the pack page. The workspace has no page-specific language switch. Each link can end in `/starter`, `/standard` or `/plus` to preselect a pack through sign-in. The catalog comes from the authenticated `GET /api/v1/credits/top-ups` endpoint. The preview shows how the selected pack would affect the available balance. It never changes the ledger.
 
-Real payments stay disabled. Only an explicitly enabled Creem test environment offers a checkout button. Clicking it sends the pack ID and a retry key to `POST /api/v1/credits/top-ups/checkout` in the signed-in account context. Platform creates the hosted checkout and verifies settlement independently. Returning to the browser does not award credits. Never include API keys or webhook secrets in the browser.
+Checkout requires an enabled Creem catalog. In test mode, **Open test checkout** opens a simulated purchase. In live mode, **Continue to Creem** opens the hosted checkout, where the buyer reviews the final total with any taxes. Disabled or unknown modes only allow a preview. The browser sends the pack ID, expected environment and retry key to `POST /api/v1/credits/top-ups/checkout` in the signed-in account context. Keep all API keys and webhook secrets on Platform.
 
-For Chinese policy links, add `-zh-CN` to the optional billing meta names below. The default link is used when a translation is unavailable.
+Platform verifies payments and refunds independently of the browser. The checkout return route `/app#credits/return/<uuid>` displays the matching receipt from the signed-in member’s wallet. If confirmation is delayed, the receipt appears when Platform publishes the updated wallet. **Refresh status** also checks for the receipt without initiating another purchase. **Credits → Activity** shows each refund as a separate deduction linked to its original top-up.
+
+Before opening checkout, set the policy links in the assembled `index.html`. Use the URL as the `content` of each meta tag named `hivelane-billing-pricing`, `hivelane-billing-terms`, `hivelane-billing-refunds` and `hivelane-billing-privacy`. For Chinese policy links, add `-zh-CN` to these names. The default link is used when a translation is unavailable. The [browser tests](tests/browser/billing.test.mjs) simulate checkout and require no payment credentials.
 
 ### Optional Pro subscription
 
@@ -75,7 +77,7 @@ Open **Settings → Billing** to see your plan. Free members can already view th
 
 On instances with billing enabled, `/app#settings/billing/monthly` and `/app#settings/billing/yearly` preserve your selection through sign-in. **Continue to checkout** loads [Paddle.js](https://developer.paddle.com/paddle-js/about/include-paddlejs/) and opens an overlay for the [transaction created by Platform](https://developer.paddle.com/build/transactions/pass-transaction-checkout/). The browser checks `GET /api/v1/billing` for confirmation before loading a report. Use **Refresh status** if confirmation is delayed or **Manage subscription** to open the Paddle portal.
 
-The local Caddy example blocks external scripts by default. Operators who enable payments must configure Platform, allow the Paddle SDK and its checkout frames and connections in the workspace content security policy, and test in sandbox before going live. Only client-side tokens belong in the browser. Operators can put `hivelane-billing-pricing`, `hivelane-billing-terms` and `hivelane-billing-refunds` meta tags in the assembled `index.html`, with the policy URL as each tag’s `content`. The [billing browser tests](tests/browser/billing.test.mjs) use a simulated provider and require no payment credentials.
+The local Caddy example blocks external scripts by default. Operators enabling Pro must configure Platform, allow the Paddle SDK and its checkout frames and connections in the workspace content security policy, and test in sandbox before going live. Only client-side tokens belong in the browser. Creem credit packs do not require the Paddle SDK.
 
 ## Set up your agent
 

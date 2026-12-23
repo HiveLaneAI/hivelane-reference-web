@@ -1,6 +1,6 @@
 import { credits } from "./directory-api.js";
 
-export const topUpNotice = "Payments are disabled pending Creem approval. Previewing a pack won’t place an order.";
+export const topUpNotice = "Check availability and pricing for one-time packs. Previewing a pack won’t place an order.";
 export const deliveryPrice = "1 credit per delivery";
 export const deliveryTerms = deliveryPrice + ", including each revision. Questions and retries are free.";
 export const reservationTerms = "We reserve 1 credit when you send. A question releases it. A delivery spends it.";
@@ -24,9 +24,19 @@ export function totals(billing, seller) {
 export function receipt(row) {
   const sell = row.side === "sell";
   const amount = credits(row.amount ?? row.price);
-  if (row.channel === "creem") return {
-    label: amount + " added", detail: "Creem test checkout. No real payment was taken.",
-  };
+  if (row.channel === "creem") {
+    // Older Platform versions only supported test checkouts and omitted the mode.
+    const live = row.environment === "live";
+    if (row.side === "refund") return {
+      label: "−" + amount,
+      detail: live ? "Creem confirmed a refund. These credits were removed from your balance."
+        : "Creem test refund. No real money changed hands.",
+    };
+    return {
+      label: amount + " added",
+      detail: live ? "Creem confirmed your one-time payment." : "Creem test checkout. No real payment was taken.",
+    };
+  }
   if (row.channel === "preload") return {
     label: amount + " added", detail: "An administrator added to your balance. These credits can only be used on this platform.",
   };

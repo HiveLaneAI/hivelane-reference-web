@@ -103,7 +103,7 @@ test("Credit pack links preserve locale and selection without a page-only langua
   assert.equal(await page.getByRole("link", { name: "隐私政策" }).getAttribute("href"), "https://site.test/zh/privacy/");
   assert.ok(await page.getByRole("radio", { name: /进阶.*600/ }).isChecked());
   assert.match(await page.locator("#view").innerText(), /19.5/);
-  assert.match(await page.locator(".pack-state").innerText(), /Creem 审核通过前暂不开放付款.*不会下单或扣款/);
+  assert.match(await page.locator(".pack-state").innerText(), /暂时无法付款.*不会下单或扣款/);
   assert.ok(await page.getByRole("button", { name: "暂未开放付款" }).isDisabled());
   await page.getByRole("radio", { name: /标准/ }).check();
   assert.match(page.url(), /#credits\/top-up\/zh-CN\/standard$/);
@@ -113,7 +113,7 @@ test("Credit pack links preserve locale and selection without a page-only langua
   await page.getByRole("heading", { name: "Top up credits" }).waitFor();
   await checkNavigation("en", "Credits");
   assert.equal(await page.locator(".credit-packs a[href='/privacy']").count(), 1);
-  assert.match(await page.locator(".pack-state").innerText(), /Payments are disabled pending Creem approval.*won’t place an order/);
+  assert.match(await page.locator(".pack-state").innerText(), /Payments are unavailable.*won’t place an order/);
   assert.ok(await page.getByRole("radio", { name: /Standard.*275/ }).isChecked());
   for (const value of ["$10", "$25", "$50", "9.09¢", "8.33¢", "before tax", "No auto-renewal"]) {
     assert.ok((await page.locator("#view").innerText()).includes(value), value);
@@ -129,7 +129,7 @@ test("Credit pack links preserve locale and selection without a page-only langua
   assert.deepEqual(posts, []);
 });
 
-test("Credit packs fail closed on a production flag or incomplete catalog", async t => {
+test("Credit packs fail closed on an unknown environment or incomplete catalog", async t => {
   const { page, endpoints, posts } = await member(t);
   endpoints[topUps] = { provider: "creem", enabled: true, environment: "production", packs };
   await page.goto("https://web.test/app#credits/top-up");
@@ -188,7 +188,7 @@ test("Creem test checkout pins the owner, retries with one key, and validates th
   assert.equal(posts[0][0], topUps + "/checkout");
   const { request_id } = posts[0][1];
   assert.match(request_id, /^[0-9a-f-]{36}$/);
-  assert.deepEqual(posts[0][1], { pack_id: "starter", request_id });
+  assert.deepEqual(posts[0][1], { pack_id: "starter", request_id, environment: "test" });
   const destination = "https://checkout.creem.io/ch_1234567890";
   endpoints[topUps + "/checkout"].checkout_url = destination;
   await page.route(destination, route => route.fulfill({ body: "Test only" }));
@@ -197,6 +197,101 @@ test("Creem test checkout pins the owner, retries with one key, and validates th
   assert.deepEqual(posts[1], posts[0]);
   assert.equal(posts.length, 2);
   assert.equal(sdk(), 0);
+});
+
+test("Each live pack opens its own Creem checkout. Returning without paying keeps the original balance", async t => {
+  const { page, endpoints, posts, action, sdk, fits } = await member(t, { width: 350 });
+  endpoints["/api/me"].available_credits = 10;
+  endpoints[topUps] = { provider: "creem", enabled: true, environment: "live", packs };
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      for (const name of ["refunds", "pricing", "terms", "privacy"]) {
+        document.head.append(Object.assign(document.createElement("meta"), {
+          name: "hivelane-billing-" + name, content: "https://site.test/" + name + "/",
+        }));
+      }
+    });
+  });
+  for (const { id, price_cents, credits } of packs) {
+    const destination = "https://www.creem.io/checkout/prod_" + id + "?checkout_id=ch_" + id;
+    endpoints[topUps + "/checkout"] = { checkout_url: destination };
+    await page.route(destination, route => route.fulfill({ body: "Simulated hosted checkout" }));
+    const url = "https://web.test/app#credits/top-up/" + id;
+    await page.goto(url);
+    const checkout = action("Continue to Creem");
+    await checkout.waitFor();
+    const summary = await page.locator(".pack-summary").innerText();
+    assert.ok(summary.includes(credits + " credits · $" + price_cents / 100 + " USD"));
+    assert.match(await page.locator(".pack-state").innerText(), /Creem.*tax/);
+    const links = page.locator(".credit-packs .billing-policies");
+    assert.equal(await links.getByRole("link", { name: "Refund policy" }).getAttribute("href"), "https://site.test/refunds/");
+    assert.equal(await links.getByRole("link").count(), 4);
+    await fits();
+    await checkout.evaluate(b => { b.click(); b.click(); });
+    await page.waitForURL(destination);
+    const [path, body] = posts.at(-1);
+    assert.equal(path, topUps + "/checkout");
+    assert.deepEqual(body, { pack_id: id, environment: "live", request_id: body.request_id });
+    assert.match(body.request_id, /^[0-9a-f-]{36}$/);
+    await page.goBack();
+    await page.waitForURL(url);
+    await checkout.waitFor();
+    assert.ok(await checkout.isEnabled());
+    assert.equal(await page.locator(".pack-wallet strong").innerText(), "10");
+    await page.setViewportSize({ width: 1200, height: 900 });
+  }
+  assert.equal(posts.length, 3);
+  assert.equal(new Set(posts.map(([, data]) => data.request_id)).size, 3);
+  assert.equal(sdk(), 0);
+});
+
+test("An outstanding live checkout cannot navigate a tab that changed routes", async t => {
+  const { page, endpoints, action } = await member(t);
+  endpoints[topUps] = { provider: "creem", enabled: true, environment: "live", packs };
+  const reply = Promise.withResolvers(), submitted = Promise.withResolvers();
+  await page.route("**/api/v1/credits/top-ups/checkout", async route => {
+    submitted.resolve();
+    await reply.promise;
+    await route.fulfill({ json: { checkout_url: "https://creem.io/checkout/ch_late" } });
+  });
+  await page.goto("https://web.test/app#credits/top-up");
+  await action("Continue to Creem").click();
+  await submitted.promise;
+  await page.goto("https://web.test/app#settings/billing");
+  await action("Continue to checkout").waitFor();
+  const response = page.waitForResponse("**/api/v1/credits/top-ups/checkout");
+  reply.resolve();
+  await (await response).finished();
+  assert.match(page.url(), /#settings\/billing$/);
+});
+
+test("Returning after sign-in waits for Platform even when the link claims success", async t => {
+  const { page, endpoints, posts } = await member(t, { guest: true });
+  const id = "be00bb19-938e-4284-b4df-5448823581bb";
+  const notify = Promise.withResolvers();
+  const wallet = { available: 12, pending: 0, held: 0, earned: 0, spent: 0, activity: [] };
+  const account = { account_id: "owner", revision: 1, wallet };
+  endpoints["/api/v1/hosted/workspace"] = account;
+  await page.route("**/api/v1/hosted/events", async route => {
+    await notify.promise;
+    await route.fulfill({ contentType: "text/event-stream",
+      body: 'data: {"account_id":"owner","revision":2,"available_credits":112}\n\n' });
+  });
+  await page.goto("https://web.test/app?status=paid&credits=600#credits/return/" + id);
+  await page.locator("#login-form [name=username]").fill("member");
+  await page.locator("#login-form [name=password]").fill("fictional");
+  await page.locator("#login-submit").click();
+  await page.getByText("No payment confirmed yet", { exact: true }).waitFor();
+  assert.equal(page.url(), "https://web.test/app#credits/return/" + id);
+  assert.equal(await page.locator(".credit-amount").textContent(), "12");
+  account.revision = 2;
+  wallet.available = 112;
+  wallet.activity.push({ id, side: "preload", channel: "creem", environment: "live", status: "completed",
+    amount: 100, title: "Starter credit pack", updated_at: 42 });
+  notify.resolve();
+  await page.getByText("100 credits added", { exact: true }).waitFor();
+  assert.equal(await page.locator(".credit-amount").textContent(), "112");
+  assert.deepEqual(posts, []);
 });
 
 test("Billing preserves yearly intent through sign-in. Only the server can unlock the report", async t => {
@@ -245,7 +340,7 @@ test("Billing handles disabled, pending, past due, paused, cancellation and port
   Object.assign(state, { enabled: false, client_token: null });
   await go("/monthly");
   await page.getByRole("link", { name: "View credit packs" }).waitFor();
-  assert.match(await page.locator(".billing-plan").innerText(), /Payments are disabled pending Creem approval.*won’t place an order/);
+  assert.match(await page.locator(".billing-plan").innerText(), /Check availability and pricing.*won’t place an order/);
   assert.equal(await action("Continue to checkout").count(), 0);
   assert.doesNotMatch(await page.locator("#view").innerText(), /Pro preview|Upgrade to Pro|USD \/ (month|year)/);
   assert.equal(await page.getByRole("link", { name: "View credit packs" }).getAttribute("href"), "#credits/top-up");
