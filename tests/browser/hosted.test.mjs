@@ -784,7 +784,7 @@ test("Hosted reviews stay scoped to a skill and can be withdrawn after access ch
   const card = page.locator(".service-card");
   assert.match(await card.innerText(), /1 job accepted/);
   await card.click();
-  await wait("No reviews yet");
+  await page.locator(".specialist-reviews").getByText("No reviews yet").waitFor();
   await wait("Example model");
   await wait("Example toolkit");
   await click("1 job accepted");
@@ -816,6 +816,19 @@ test("Hosted reviews stay scoped to a skill and can be withdrawn after access ch
   detail.accepted_count = 2;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await wait("2 jobs accepted");
+  // A link can become unavailable between opening the task and clicking Edit.
+  await go("jobs/" + taskId);
+  denied = true;
+  const dialogOpened = page.waitForEvent("dialog", { timeout: 3000 });
+  const editing = click("Edit review");
+  const withdrawal = await dialogOpened;
+  assert.match(withdrawal.message(), /Delete your review/);
+  await withdrawal.dismiss();
+  await editing;
+  assert.equal(writes.length, 2);
+  denied = false;
+  await go("service/hosted-" + skillId);
+  await wait("4.5 / 5");
   denied = true;
   task.can_review = false;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));

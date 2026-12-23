@@ -105,15 +105,23 @@ export async function reviewTask(area, task, account, note) {
 
 export async function reviewSkillTask(area, task, account, note, reload) {
   const service = { hosted: { id: task.service_id }, title: task.title };
-  if (task.has_review && !task.can_review) {
-    // Losing access to the listing must not stop a client withdrawing their own review.
-    if (!window.confirm("Delete your review of this skill?")) return;
+  let detail;
+  if (task.can_review) {
+    try {
+      detail = await read(service, account);
+    } catch (error) {
+      // Recheck even when the task was opened before the listing became unavailable.
+      if (error.status !== 404 || !task.has_review) throw error;
+    }
+  }
+  if (!area.isConnected) return;
+  if (!detail && task.has_review) {
+    if (!window.confirm("This listing is unavailable. Delete your review of this skill?")) return;
     await api(endpoint(service, account), undefined, false, undefined, { method: "DELETE", account });
     if (area.isConnected) reload();
     return;
   }
-  const detail = await read(service, account);
-  if (!area.isConnected) return;
+  if (!detail) return;
   if (!detail.can_review && !detail.my_review) {
     note.textContent = "This skill can’t be reviewed right now.";
     return;
