@@ -36,7 +36,7 @@ export function createDeliverySettings({ $, api: request, notice, run, activeAge
     }
   }
 
-  async function mount(host, { agentId, name, role, verified = () => {} }) {
+  async function mount(host, { agentId, name, role, verified = () => {}, availabilityNote }) {
     clear(host);
     let disposed = false, timer, generation = 0, config, saving = false;
     const requester = role === "reply";
@@ -123,6 +123,8 @@ export function createDeliverySettings({ $, api: request, notice, run, activeAge
       if (disposed || version !== generation) return;
       const running = ["pending", "accepted"].includes(result.state);
       const passed = result.state === "verified";
+      // A previous test can remain recorded after job delivery goes stale.
+      if (!passed || method === "POST" || version !== 0) availabilityNote = "";
       const accepted = passed || result.state === "accepted" || result.accepted === true;
       verified(passed);
       control.disabled = running || ["delivery_disabled", "configure"].includes(result.state);
@@ -146,6 +148,11 @@ export function createDeliverySettings({ $, api: request, notice, run, activeAge
         ? `The host returned HTTP ${result.http_status}. ${checkNotes[result.state]}`
         : checkNotes[result.state];
       if (requester && passed && !ready) part("detail").textContent = "Delivery verified. Waiting for an authorized MCP connection to confirm this Agent’s identity.";
+      if (!requester && availabilityNote) {
+        part("status").textContent = "Previous test passed";
+        part("status").dataset.status = "";
+        part("detail").textContent = availabilityNote;
+      }
       if (requester && result.state === "configure") part("detail").textContent = config.configured
         ? "Enable the saved webhook to resume receiving replies." : "Verification starts when you save the webhook.";
       part("reply").textContent = result.reply || "";

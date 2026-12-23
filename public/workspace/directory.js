@@ -119,15 +119,45 @@ export { el, icon, link, button, field, status, title, image, path, stamp, grid 
 
 // Keep one listener per document. Detached views must not hold on to a member's data.
 const onReturn = new WeakMap();
+// A job route can expire without a task event. Refresh only the open list,
+// never a request draft or review form, and do not retain a detached view.
+let directoryTimer;
+function stopDirectory() {
+  window.clearTimeout(directoryTimer);
+}
+function scheduleDirectory() {
+  stopDirectory();
+  if (!document.hidden) directoryTimer = window.setTimeout(refreshDirectory, 45000);
+}
+function refreshDirectory() {
+  const results = document.getElementById("results");
+  if (document.hidden || !onReturn.has(results)) return;
+  onReturn.get(results)();
+  scheduleDirectory();
+}
 function resumeDirectory() {
+  stopDirectory();
   if (document.hidden) return;
-  const visible = document.querySelector(".specialist-reviews, #results");
-  onReturn.get(visible)?.();
+  const reviews = document.querySelector(".specialist-reviews");
+  if (reviews) onReturn.get(reviews)?.();
+  else refreshDirectory();
 }
 
 export function refreshOnReturn(panel, refresh) {
   onReturn.set(panel, refresh);
   document.addEventListener("visibilitychange", resumeDirectory);
+  if (panel.id === "results") {
+    window.addEventListener("focus", refreshDirectory);
+    window.addEventListener("hashchange", stopDirectory);
+    window.addEventListener("pagehide", stopDirectory);
+    scheduleDirectory();
+  }
+}
+
+export function unavailableService() {
+  return el("section", "page",
+    link("#specialists", "back", icon("back"), "Find specialists"),
+    title("This service is no longer available.", "Try again later or choose another specialist."));
 }
 
 export function directoryView(services, initial, onQuery, reload) {
@@ -150,7 +180,12 @@ export function directoryView(services, initial, onQuery, reload) {
       const next = await reload();
       if (!results.isConnected || current !== revision || JSON.stringify(services) === JSON.stringify(next)) return;
       services = next;
+      const focused = results.contains(document.activeElement) ? document.activeElement.href : null;
       search.oninput();
+      if (focused) {
+        const replacement = [...results.querySelectorAll("a")].find(item => item.href === focused);
+        (replacement || search).focus({ preventScroll: true });
+      }
     } catch {
       // Keep the current search usable on a transient connection failure.
     }

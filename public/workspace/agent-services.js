@@ -1,4 +1,5 @@
 import { serviceLink } from "./directory-api.js";
+import { listingStatus } from "../agent-setup.js";
 
 // Editing, listing and removing a service are separate owner actions.
 // A deep link may open the editor only after resolving its parent agent.
@@ -53,7 +54,8 @@ export function createServiceEditor({ $, form, run, notice, copy, current, write
     const { service, context: { agent } } = session;
     const listed = !!service?.active;
     const modified = service && JSON.stringify(payload(false)) !== session.initial;
-    const ready = agent.worker_verified && agent.connected && !agent.paused;
+    const blocked = agent.worker_availability?.blocked;
+    const ready = agent.worker_verified && agent.connected && !agent.paused && !blocked;
     toggle.disabled = writing || !service || modified || (!listed && !ready);
     toggle.textContent = listed ? "Unpublish" : "Publish service";
     $("copy-listing").hidden = !listed || !ready;
@@ -61,14 +63,14 @@ export function createServiceEditor({ $, form, run, notice, copy, current, write
     $("delete-service").disabled = writing || !!modified;
     $("listing-url").hidden = true;
     const badge = $("publication-status");
-    badge.textContent = listed ? agent.paused ? "Paused" : "Published" : "Unlisted";
+    badge.textContent = service ? listingStatus(agent, service) : "Unlisted";
     badge.dataset.status = listed && ready ? "good" : "";
-    $("verify-before-publish").hidden = !!agent.worker_verified;
+    $("verify-before-publish").hidden = !!agent.worker_verified && !blocked;
     $("service-publication-note").textContent = modified
       ? "Save changes before updating the listing."
       : !agent.connected ? "Reconnect your agent in Connection to receive jobs."
-      : !agent.worker_verified ? "Verify job delivery to receive jobs."
       : agent.paused ? "New jobs are paused. Resume them from Services."
+      : blocked || !agent.worker_verified ? "Check job delivery to receive new requests."
       : listed ? "Published for the audience you selected. To stop new requests and finish current jobs, pause new jobs in Services."
       : !service ? "Save as an unlisted draft before publishing."
       : "Publish when you’re ready to take jobs. You can delete an unused draft.";
@@ -113,7 +115,7 @@ export function createServiceEditor({ $, form, run, notice, copy, current, write
   toggle.onclick = () => run(() => save("toggle"));
   $("delete-service").onclick = () => run(() => save("delete"));
   $("copy-listing").onclick = () => run(async () => {
-    if (!session?.service?.active || !current(session.context)) return;
+    if ($("copy-listing").hidden || !session?.service?.active || !current(session.context)) return;
     const input = $("listing-url");
     input.value = serviceLink(session.service.id);
     await copy(input, "Service link copied.");

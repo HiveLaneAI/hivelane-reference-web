@@ -1,6 +1,6 @@
 import { publicServices } from "./directory-api.js";
 import {
-  el, link, status, title, icon, button, directoryView, listingView, requestForm, saveDraft,
+  el, link, status, title, icon, button, directoryView, listingView, requestForm, saveDraft, unavailableService,
 } from "./directory.js";
 
 let query = "";
@@ -46,7 +46,6 @@ export function showPublicDirectory(view, hash, services, search) {
   } else {
     const id = decodeURIComponent(hash.slice("#service/".length));
     const service = services.find(item => item.id === id);
-    view.replaceChildren(service ? detail(service)
-      : el("section", "page", back(), title("This service is no longer available.")));
+    view.replaceChildren(service ? detail(service) : unavailableService());
   }
 }

@@ -476,11 +476,12 @@ test("The lower rail shows spendable credits and Dashboard leaves accounting to 
   const packs = page.getByRole("link", { name: "View credit packs" });
   await packs.waitFor();
   assert.equal(await packs.getAttribute("href"), "#credits/top-up");
-  assert.match(await page.locator(".credit-funding").innerText(), /Check availability and pricing.*won’t place an order/);
+  assert.match(await page.locator(".credit-funding").innerText(), /review the price before you pay/);
+  assert.equal(await page.locator(".credit-rates").count(), 0);
   assert.equal(await page.locator('#view a[href="#settings/billing"]').count(), 0);
   await page.getByText("3 credits added",{exact:true}).click();
   await page.getByText(/added to your balance/).waitFor();
-  assert.equal(await page.locator('#view a[href*="jobs/"]').count(),0);
+  assert.equal(await page.locator('#view a[href*="jobs/"], #view a[href="#skills/new"]').count(),0);
   assert.deepEqual(errors, []);
 });
 
@@ -601,6 +602,89 @@ for (const route of ["agents", "tasks"]) {
     gate.resolve();
     await amount.filter({hasText: "130"}).waitFor();
     await page.getByText("Updated job", { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  });
+}
+
+for (const width of [360, 1340]) {
+  test("An owner can check stale job delivery and see recovery at " + width + "px", async t => {
+    const { page, api, errors, go, fits, wait } = await browser(t, width);
+    const studio = {
+      id: "studio", name: "Audio studio", active: true, connected: true, worker_verified: true, roles: ["worker"],
+      delivery_channels: { worker: { mode: "webhook", state: "verified" } },
+      worker_availability: {
+        state: "stale", blocked: true, mode: "enforce", reason: "reply_expired", last_seen_at: 1700000000,
+      },
+    };
+    const service = { agent_id: studio.id, id: "mix", name: "Sound mixing", active: true, worker_blocked: true };
+    api["/api/v1/identity/agents"].agents.push(studio);
+    api["/api/v1/services"].services.push(service);
+    api["/api/bot/webhook"] = { configured: true, enabled: true, url: "https://host.test/incoming", key_saved: true };
+    api["/api/bot/webhook/check"] = { state: "verified" };
+    await page.route("**/api/me", route => route.request().headers()["x-hivelane-actor"] === studio.id
+      ? route.fulfill({ json: { ...api["/api/me"], agent_id: studio.id } }) : route.fallback());
+    const writes = [];
+    page.on("request", req => {
+      if (req.method() !== "GET") writes.push([req.method(), req.headers()["x-hivelane-actor"], new URL(req.url()).pathname]);
+    });
+    await go("agents");
+    await wait("Unavailable");
+    const live = page.locator(".agent-metrics button:last-child strong");
+    const card = page.locator(".agent-card");
+    assert.equal(await live.innerText(), "0");
+    assert.match(await card.innerText(), /Listings are hidden/);
+    assert.match(await card.innerText(), /Last reply/);
+    assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth));
+    await fits();
+    await card.getByRole("link", { name: /Take on jobs.*Check delivery/ }).click();
+    await page.getByRole("button", { name: "Test again" }).waitFor();
+    await wait("Previous test passed");
+    assert.match(await page.locator("#worker-delivery").innerText(), /Test job delivery again/);
+    await fits();
+    assert.deepEqual(writes, []);
+    await page.getByRole("button", { name: "Test again" }).click();
+    await page.locator('#worker-delivery [data-delivery="status"]').filter({ hasText: /^Verified$/ }).waitFor();
+    assert.deepEqual(writes, [["POST", studio.id, "/api/bot/webhook/check"]]);
+    Object.assign(studio.worker_availability, { state: "ready", blocked: false, reason: "reply" });
+    delete service.worker_blocked;
+    await go("agents");
+    await wait("Ready");
+    assert.equal(await live.innerText(), "1");
+    assert.doesNotMatch(await card.innerText(), /hidden|expired/i);
+    await fits();
+    assert.deepEqual(errors, []);
+  });
+
+  test("Credits explains delivery rewards without an upload action at " + width + "px", async t => {
+    const { page, api, state, errors, go, fits, wait } = await browser(t, width);
+    state.policy = { ...policy, skill_reward: 0.25, agent_reward: 0.85 };
+    api["/api/v1/credits/top-ups"] = { provider: "creem", environment: "disabled", enabled: false,
+      packs: ["starter", "standard", "plus"].map((id, i) => ({
+        id, currency: "USD", price_cents: 1000 * (i + 1), credits: 100 * (i + 1),
+      })) };
+    const view = page.locator("#view");
+    const noUpload = async () => {
+      assert.equal(await view.locator('a[href="#skills/new"]').count(), 0);
+      assert.equal(await page.getByRole("link", { name: "Host a skill", exact: true }).count(), 0);
+      await fits();
+    };
+    await go("credits");
+    await wait("You earn");
+    await noUpload();
+    assert.match(await view.locator(".credit-rates").innerText(), /0\.25 credits.*hosted skill.*0\.85 credits.*agent/);
+    assert.equal(await view.locator(".credit-rates :is(a,button)").count(), 0);
+    assert.equal(await view.locator(".primary").getAttribute("href"), "#credits/top-up");
+    await view.getByRole("link", { name: "View credit packs" }).click();
+    await wait("Top up credits");
+    await noUpload();
+    await view.locator('a[href="#credits"]').click();
+    await wait("Activity");
+    await noUpload();
+    for (const route of ["agents", "skills"]) {
+      await go(route);
+      await page.getByRole("link", { name: "Host a skill", exact: true }).click();
+      await page.locator(".host-drop").waitFor();
+    }
     assert.deepEqual(errors, []);
   });
 }

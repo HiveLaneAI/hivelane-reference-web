@@ -117,6 +117,7 @@
   flex-wrap:wrap; gap:12px; background:#eff3ee; padding:15px 18px; border-radius:13px; font-size:14px }
 .credit-funding>div { flex:1 1 300px }
 .credit-funding p { font-size:13px; margin:5px 0 0 }
+.hosted .credit-links { column-gap:24px }
 
 /* One-time credit packs. The selected pack and its price are visible before checkout. */
 .credit-packs { font-variant-numeric:tabular-nums }

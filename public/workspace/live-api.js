@@ -118,7 +118,7 @@ export async function loadWorkspace(me) {
 export async function listServices(agentId, query = "", includeOwned = false) {
   const scope = context(agentId, true);
   const data = await request("/v1/services");
-  const services = serviceCards(data.services.filter(s => s.origin === "declared" && s.active && !s.paused));
+  const services = serviceCards(data.services.filter(s => s.origin === "declared" && s.active && !s.paused && !s.worker_blocked));
   await verify(scope);
   return services.filter(service => matches(service, query)).flatMap(service => {
     if (!scope.owned.has(service.providerId)) return [service];

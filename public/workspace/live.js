@@ -13,7 +13,7 @@ import {
 } from "./live-api.js";
 import {
   el, icon, link, button, field, status, title, image, path, stamp, grid,
-  directoryView, listingView, requestForm, takeDraft,
+  directoryView, listingView, requestForm, takeDraft, unavailableService,
 } from "./directory.js";
 
 const browse = () => link("#specialists", "text-link", "Browse specialists", icon("open"));
@@ -890,7 +890,9 @@ export async function mountLive(me, controls) {
       }
       show("Page not found", el("section", "page", title("Page not found"), newChat()));
     } catch (error) {
-      if (current === version) failed(error);
+      if (current !== version) return;
+      if (section === "service" && error.status === 404) show("Service", unavailableService());
+      else failed(error);
     } finally {
       if (current === version && view.isConnected) {
         readyVersion = current;

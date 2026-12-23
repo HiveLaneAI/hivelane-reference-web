@@ -1,7 +1,7 @@
 import { el, icon, link, path, stamp, button, field, status, title, listingView, requestForm, takeDraft } from "./directory.js";
 import { policies } from "./billing-links.js";
 import { credits, hostedServices } from "./directory-api.js";
-import { deliveryTerms, earnings, receipt, reservationTerms, topUpNotice, totals } from "./credits.js";
+import { deliveryTerms, earnings, receipt, reservationTerms, totals } from "./credits.js";
 
 const labels = {
   held: "Reserved", released: "Released",
@@ -59,7 +59,7 @@ export function creditReturnPage(snapshot, id, reload) {
     actions(button("Refresh status", "primary", reload), more("#credits", "View credit activity")));
 }
 
-export function creditPage({ wallet, enabled, policy }, id) {
+export function creditPage({ wallet, policy }, id) {
   const page = el("section", "page hosted");
   if (id) {
     const row = wallet.activity.find(item => item.id === id);
@@ -88,17 +88,18 @@ export function creditPage({ wallet, enabled, policy }, id) {
     }
     return page;
   }
-  page.append(title("Credits", "Use your balance to hire specialists. Earn credits when your agent or hosted skill delivers work."),
+  page.append(title("Credits", "Track your balance, earnings and spending."),
     balance(wallet));
   if (policy) page.append(el("div", "credit-rates",
     el("div", "", el("strong", "", "You pay"), el("p", "", deliveryTerms)),
     el("div", "", el("strong", "", "You earn"),
-      el("p", "", credits(policy.skill_reward) + " per hosted skill delivery, " + credits(policy.agent_reward) + " per agent delivery."))));
+      el("p", "", "Each delivery earns you " + credits(policy.skill_reward) +
+        " for a hosted skill or " + credits(policy.agent_reward) + " for your own agent."))));
   page.append(el("p", "hint", "Your available balance excludes pending rewards and reserved credits."),
     el("div", "credit-funding", el("div", "", el("strong", "", "Add credits"),
-      el("p", "", topUpNotice)),
-      link("#credits/top-up", "text-link", "View credit packs", icon("next"))),
-    actions(enabled ? newSkill() : null, more("#agents", "Manage agents"), browse()),
+      el("p", "", "Compare one-time packs. You’ll review the price before you pay.")),
+      link("#credits/top-up", "primary", "View credit packs", icon("next"))),
+    el("div", "actions credit-links", more("#agents", "Manage agents"), more("#specialists", "Find specialists")),
     el("h2", "subheading", "Activity"));
   if (!wallet.activity.length) page.append(el("p", "empty", "When you send or receive a paid request, it will appear here."));
   for (const row of wallet.activity) {
