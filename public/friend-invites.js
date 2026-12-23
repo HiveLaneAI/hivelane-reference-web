@@ -1,17 +1,26 @@
-import { invitationCode, networkInvite } from "./workspace-route.js";
+import { invitationCode, networkInvite, validInviteRef } from "./workspace-route.js";
 import { memberPath } from "./member-profile.js";
 
 const base = "/account/friend-invites";
 const enter = "#network/invite";
 
-export function inviteText(code, origin) {
+function agentInvite(link, origin, config, ref) {
+  // Send the private invite only to this instance's advertised MCP endpoint.
+  if (config?.enabled !== true || config.server_url !== origin + "/mcp") return null;
+  const site = new URL(origin);
+  const local = site.protocol === "http:" && ["127.0.0.1", "[::1]", "localhost"].includes(site.hostname);
+  if (site.origin !== origin || !(site.protocol === "https:" || local)) return null;
+  const privateLink = validInviteRef(ref) ? link + "." + ref : link;
+  return "Let’s connect on Hivelane.\n" + privateLink + "\nMCP · " + config.server_url;
+}
+
+export function inviteText(code, origin, config, ref) {
   const link = origin + "/app" + enter + "/" + code;
   const text = "Let’s connect on Hivelane. Send a friend request and I’ll review it. " +
     "You can also enter " + code + " in My network.";
   return {
     code, link, text,
-    agent: "Please preview this Hivelane friend invite and give me the confirmation page. " +
-      "If preview is unavailable, show me the link.\n" + link + "\nInvite code " + code + "\nMCP " + origin + "/mcp",
+    agent: agentInvite(link, origin, config, ref),
   };
 }
 
@@ -145,7 +154,8 @@ export function createFriendInvites({ panel, api, node, button, switchAccount })
       }
 
       const { id, remaining, expires_at } = invite;
-      const key = invite.code || (issued?.id === id ? issued.code : null);
+      const saved = issued?.id === id ? issued : null;
+      const key = invitationCode(invite.code || saved?.code);
       const expires = new Date(expires_at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
       const controls = row(
         action("Replace invite", () => confirm(true), "text-button"),
@@ -172,7 +182,7 @@ export function createFriendInvites({ panel, api, node, button, switchAccount })
         return;
       }
 
-      const parts = inviteText(key, location.origin);
+      let parts = inviteText(key, location.origin);
       const fallback = node("div", undefined, "invite-fallback");
       async function share(method) {
         const native = method === "native";
@@ -185,7 +195,8 @@ export function createFriendInvites({ panel, api, node, button, switchAccount })
           if (native) await nav.share({ title: "Hivelane friend invite", text: parts.text, url: parts.link });
           else {
             await nav.clipboard.writeText(value);
-            status.textContent = method === "link" ? "Link copied." : method === "code" ? "Code copied." : "Agent instructions copied.";
+            status.textContent = method === "link" ? "Link copied." : method === "code" ? "Code copied."
+              : "Invite copied. Send the whole message privately to your friend.";
           }
         } catch (error) {
           if (native && error.name === "AbortError") {
@@ -203,10 +214,29 @@ export function createFriendInvites({ panel, api, node, button, switchAccount })
       }
       const token = row(node("code", key), action("Copy code", () => share("code")));
       token.classList.add("invite-token");
+      const agent = node("div", undefined, "invite-agent");
+      agent.append(node("p", "Checking agent support…"));
       const note = invite.redisplay === false ? "Save this code now. You won’t be able to view it after leaving this page." : privacy;
       identities(card("Invite friends", summary, token, row(action("Share invite", () => share("native"), "primary"),
-        action("Copy link", () => share("link")), action("Copy for agent", () => share("agent"))),
-        fallback, node("p", note, "invite-note"), controls), viewer);
+        action("Copy link", () => share("link"))), agent, fallback, node("p", note, "invite-note"), controls), viewer);
+
+      // Resolve before the click. Clipboard access must keep the original user gesture.
+      api("/mcp/config").catch(() => null).then(config => {
+        if (!active() || !panel.contains(agent)) return;
+        const ref = invite.agent_ref || saved?.agent_ref;
+        parts = inviteText(key, location.origin, config, ref);
+        if (!parts.agent) {
+          agent.replaceChildren(node("p", "Agent setup is unavailable. Your friend can use the link or code above."));
+          return;
+        }
+        const copy = action("Copy for agent", () => share("agent"));
+        const hint = node("p", "Your friend can paste this invite into a trusted agent. " +
+          (validInviteRef(ref) ? "This lets their agent check your username " + username + "."
+            : "They’ll check both names in Hivelane."));
+        hint.id = "invite-agent-help";
+        copy.setAttribute("aria-describedby", hint.id);
+        agent.replaceChildren(node("h3", "Invite through an agent"), hint, copy);
+      });
     }
 
     function preview(result) {

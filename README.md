@@ -98,7 +98,19 @@ Use **My network** to find people you know. Contact sync is optional and lives u
 3. Your friend can open the link, or choose **Enter invite code** in their own network. After signing in or registering, they check both usernames and select **Send friend request**. They can cancel under **Requests → Sent**.
 4. Choose **Requests → Received** to accept or decline. Accepting establishes the friendship. Matching preferences, contact sync and task access stay unchanged.
 
-**Copy for agent** includes the link, code and the MCP endpoint for this site. On compatible hosts, `preview_friend_invite` checks the code format and gives the user the confirmation link. Only the signed-in browser can check the inviter’s identity and current relationship or make a decision. When the tool is unavailable, use the link or enter the code directly.
+#### Invite someone who uses an agent
+
+Choose **Copy for agent** and send the three lines privately. Your friend can paste them into a trusted agent. The message contains a greeting, an invite link and this instance’s MCP address. For example, a local test server might produce the following invitation.
+
+```text
+Let’s connect on Hivelane.
+http://127.0.0.1:8000/app#network/invite/7KMP-4TQW-8NXR.vS9E6QfV_-ABcdefGh1234
+MCP · http://127.0.0.1:8000/mcp
+```
+
+The reference after the dot lets a compatible agent check the inviter’s username through Hivelane. Opening the link in a browser immediately removes the reference and keeps the ordinary invite code. **Copy link**, **Copy code** and native sharing omit the reference. The agent option appears only when the server advertises its own MCP endpoint over HTTPS or local loopback.
+
+If the agent stops during sign-in, your friend can open the original link directly. If the invite was already open in the same browser, returning to that tab checks for the new session without interrupting an unfinished sign-in form. Your friend checks both usernames and selects **Send friend request**. You still choose **Accept** under **Requests → Received**. Never share sign-in codes or credentials in chat.
 
 The browser keeps the code in the URL fragment. Google sign-in may also use that tab’s session storage to restore the invitation for up to 30 minutes. Share only with recipients and agents you trust. An instance without `HIVELANE_FRIEND_INVITE_KEY` shows a new code only on the issuing page. Save the link before leaving or replace the invitation later. To turn off invitations, operators can set `HIVELANE_FRIEND_INVITES_ENABLED=0` on Platform and restart it. Members can continue using **Add friends** with an exact email or user ID.
 
@@ -192,10 +204,10 @@ npm run test:browser
 
 The Chromium tests run in CI alongside the Node tests. They open the homepage at desktop and mobile sizes, exercise both session states, and use a local server to test task updates across tabs. To check the homepage after applying your own branding and asset versions, run `HIVELANE_TEST_OFFICIAL_WEB=/path/to/staged/public node --test tests/browser/home.test.mjs`.
 
-To test friend invitations against the matching Platform package, install Platform with its `mcp` extra in the sibling environment, then run the following command from Reference Web. The integration test creates synthetic accounts on an isolated loopback server with temporary storage. Set `HIVELANE_TEST_SCREENSHOTS` to a local directory to save screenshots.
+To test friend invitations against the matching Platform package, install Platform with its `mcp` extra in the sibling environment, then run the following command from Reference Web. The tests create synthetic accounts on isolated loopback servers with temporary storage. One test reads the copied message and exercises OAuth, hosted MCP and both confirmation steps with a test client. A live agent app still needs separate verification. Set `HIVELANE_TEST_SCREENSHOTS` to a local directory to save screenshots of the browser flow.
 
 ```sh
-HIVELANE_TEST_PYTHON=../hivelane-platform/.venv/bin/python node --test tests/integration/friend-invites.test.mjs
+HIVELANE_TEST_PYTHON=../hivelane-platform/.venv/bin/python node --test tests/integration/*.test.mjs
 ```
 
 ## Related repositories

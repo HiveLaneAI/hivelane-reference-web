@@ -44,16 +44,30 @@ const networkRoutes = ["#network", "#network/friends", "#network/friends-of-frie
   "#network/add", "#network/requests", "#network/requests/sent", "#network/share", "#network/invite"];
 
 const invitePrefix = "#network/invite/";
+export const validInviteRef = ref => typeof ref === "string" && /^[A-Za-z0-9_-]{22}$/.test(ref);
+
+function normalizeInviteCode(token) {
+  if (/[^a-zA-Z2-9 -]/.test(token)) return null;
+  const code = token.replace(/[ -]/g, "").toUpperCase();
+  return /^[A-HJ-NP-Z2-9]{12}$/.test(code) ? code.match(/.{4}/g).join("-") : null;
+}
+
+// Only the receiving agent needs the private reference. Web uses the plain code.
+export function browserInviteHash(hash) {
+  if (!hash.startsWith(invitePrefix) || !hash.includes(".")) return hash;
+  const [code, ref, extra] = hash.slice(invitePrefix.length).split(".");
+  return extra === undefined && validInviteRef(ref) && normalizeInviteCode(code) === code
+    ? invitePrefix + code : "#network/invite";
+}
 
 // Only parse the local share route. Never navigate to, or fetch, pasted URLs.
 export function invitationCode(input, origin) {
   if (typeof input !== "string" || input.length > 512) return null;
   const text = input.replace(/^ +| +$/g, "");
-  const prefix = origin + "/app" + invitePrefix;
-  const token = origin && text.startsWith(prefix) ? text.slice(prefix.length) : text;
-  if (/[^a-zA-Z2-9 -]/.test(token)) return null;
-  const code = token.replace(/[ -]/g, "").toUpperCase();
-  return /^[A-HJ-NP-Z2-9]{12}$/.test(code) ? code.match(/.{4}/g).join("-") : null;
+  const path = origin + "/app";
+  const token = origin && text.startsWith(path + invitePrefix)
+    ? browserInviteHash(text.slice(path.length)).slice(invitePrefix.length) : text;
+  return normalizeInviteCode(token);
 }
 
 export function networkInvite(hash) {
