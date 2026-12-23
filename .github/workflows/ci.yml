@@ -15,11 +15,11 @@ jobs:
       - name: Verify Web contracts, worker availability and credit receipts
         run: npm test
       - run: npx playwright install --with-deps --only-shell chromium
-      - name: Test specialist visibility, Dashboard recovery, Credits and checkout on desktop and mobile
+      - name: Test specialist visibility, hosted skill audiences, reviews and job counts, Dashboard and Credits on desktop and mobile
         run: npm run test:browser
 
   invitations:
-    name: Browser and hosted MCP friend invitations
+    name: Friend invitations and hosted Skill access with Platform
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -44,7 +44,7 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps --only-shell chromium
-      - name: Register from one invitation, authorize MCP and confirm on both sides
+      - name: Check invitations, hosted MCP, private Skill links, ordering and reviews
         env:
           HIVELANE_TEST_PYTHON: .local/platform/.venv/bin/python
         run: node --test tests/integration/*.test.mjs

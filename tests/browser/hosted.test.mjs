@@ -46,6 +46,7 @@ async function browser(t, width) {
     if (pathname.startsWith("/api/v1/hosted/") && req.headers()["x-hivelane-account"] !== "owner") {
       errors.push("Unpinned account");
     }
+    if (path === "/search") return json({ services });
     if (path === "/workspace") return json(state);
     if (pathname === "/api/conversations/events") return route.fulfill({ status: 404 });
     if (path === "/events") {
@@ -125,6 +126,7 @@ test("A skill ZIP stays private until the member uploads it and its bytes reach 
   await page.getByLabel("Service title").fill("Check totals");
   await page.getByLabel("What you deliver").fill("One checked invoice total");
   await page.getByLabel("What you need", { exact: true }).fill("Line items");
+  await page.getByRole("radio", { name: /Everyone/ }).check();
   await click("Review service");
   await page.getByText(/if .*enabled .*sandbox.*write and run its own Python/i).waitFor();
   await fits();
@@ -195,6 +197,7 @@ test("A new member without a connected agent can publish and review hosted work 
   await page.getByLabel("What you deliver").fill("A short edit plan");
   await page.getByLabel("What you need", { exact: true }).fill("One transcript");
   assert.equal(await page.getByLabel("Credits per task").count(), 0);
+  await page.getByRole("radio", { name: /Everyone/ }).check();
   await click("Review service");
   assert.match(await page.locator("#view").innerText(), /Kiro/);
   assert.match(await page.locator("#view").innerText(), /0.5 credits/);
@@ -208,7 +211,7 @@ test("A new member without a connected agent can publish and review hosted work 
   assert.match(requests[0].postData(), /filename="SKILL.md"/);
   assert.equal(requests[1].method(), "PUT");
   assert.deepEqual(requests[1].postDataJSON(), {
-    title: "Edit sound", offer: "A short edit plan", needs: "One transcript", price: 1, status: "published", consent: true,
+    title: "Edit sound", offer: "A short edit plan", needs: "One transcript", price: 1, audience: "everyone", status: "published", consent: true,
   });
   await go("specialists");
   await page.locator(".service-card").first().click();
@@ -698,3 +701,165 @@ for (const width of [360, 1340]) {
     assert.deepEqual(errors, []);
   });
 }
+
+test("A skill author explicitly chooses visibility, preserves a draft and confirms expansion", async t => {
+  const { state, skill, page, go, click, wait, fits, requests, errors } = await browser(t, 390);
+  Object.assign(skill, { title: "Audio", offer: "Clean audio", needs: "A clip", audience: null, accepted_count: 1 });
+  state.skills.push(skill);
+  await go("skills/" + skillId);
+  await wait("Review service");
+  assert.equal(await page.getByRole("radio", { checked: true }).count(), 0);
+  await click("Review service");
+  assert.equal(await page.getByRole("button", { name: "Publish service" }).count(), 0);
+  await Promise.all([
+    page.waitForResponse(response => response.request().method() === "PUT" && response.url().endsWith("/skills/" + skillId)),
+    click("Save draft"),
+  ]);
+  assert.equal(requests.shift().postDataJSON().audience, undefined);
+  await page.getByRole("radio", { name: /Friends only/ }).check();
+  await fits();
+  await click("Save draft");
+  await page.locator('input[value="friends"]:checked').waitFor();
+  assert.equal(requests[0].postDataJSON().audience, "friends");
+  await click("Review service");
+  await page.getByText(/Your Hivelane User ID.*Friends only/).waitFor();
+  await page.getByRole("checkbox").check();
+  await click("Publish service");
+  await wait("Pause service");
+  assert.equal(requests[1].postDataJSON().audience, "friends");
+  await page.getByText("1 job accepted", { exact: true }).first().waitFor();
+  await click("Edit service");
+  await page.getByRole("radio", { name: /Friends and their friends/ }).check();
+  await click("Review service");
+  await page.getByRole("checkbox", { name: /permission/ }).check();
+  assert.ok(await page.getByRole("button", { name: "Update service" }).isDisabled());
+  await page.getByRole("checkbox", { name: /reviews/ }).check();
+  await click("Update service");
+  await wait("Pause service");
+  assert.equal(requests[2].postDataJSON().audience, "extended");
+  await click("Pause service");
+  await wait("Resume service");
+  await click("Resume service");
+  await page.locator('input[value="extended"]:checked').waitFor();
+  await fits();
+  assert.deepEqual(errors, []);
+});
+
+test("Hosted reviews stay scoped to a skill and can be withdrawn after access changes", async t => {
+  const { page, state, services, go, click, wait, fits, errors } = await browser(t, 1366);
+  const specialist = { model: "Example model", harness: "Example toolkit", review_count: 0 };
+  const service = { id: skillId, quote: "offer", title: "Edit sound", author: "Lin", offer: "A timeline",
+    runtime: "kiro", needs: "Transcript", price: 1, audience: "friends", accepted_count: 1, specialist };
+  services.push(service);
+  const task = { account_id: "owner", side: "buy", status: "completed", id: taskId, service_id: skillId,
+    peer: "Lin", title: service.title, messages: [], can_review: true, has_review: false };
+  state.tasks.push(task);
+  const detail = { specialist, reviews: [], my_review: null, accepted_count: 1, can_review: true };
+  const writes = [], reads = [];
+  let denied = false;
+  await page.route("**/api/v1/hosted/skills/" + skillId + "/review*", async route => {
+    const req = route.request();
+    const headers = req.headers();
+    if (headers["x-hivelane-account"] !== "owner" || headers["x-hivelane-actor"]) errors.push("Wrong account");
+    if (req.method() === "GET") {
+      reads.push(new URL(req.url()).search);
+      return denied ? route.fulfill({ status: 404 }) : route.fulfill({ json: detail });
+    }
+    if (req.method() === "DELETE") {
+      writes.push("DELETE");
+      task.has_review = false;
+      return route.fulfill({ json: { deleted: true } });
+    }
+    writes.push(req.postDataJSON());
+    const entry = { ...writes.at(-1), updated_at: 123456789 };
+    task.has_review = true;
+    detail.my_review = entry;
+    detail.reviews = [entry, { ...entry, stars: 5, comment: "Lovely" }];
+    Object.assign(specialist, { rating: (entry.stars + 5) / 2, review_count: 2,
+      positive_count: entry.stars >= 4 ? 2 : 1, positive_rate: entry.stars >= 4 ? 100 : 50 });
+    return route.fulfill({ json: detail });
+  });
+  await go("specialists");
+  await page.locator("#filter").fill("Example toolkit");
+  const card = page.locator(".service-card");
+  assert.match(await card.innerText(), /1 job accepted/);
+  await card.click();
+  await page.locator(".specialist-reviews").getByText("No reviews yet").waitFor();
+  await wait("Example model");
+  await wait("Example toolkit");
+  await click("1 job accepted");
+  await page.getByText(/Each job counts once/).waitFor();
+  await click("Got it");
+  await click("Write a review");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText(/follow the listing/).waitFor();
+  await dialog.getByRole("radio", { name: "3 stars" }).check();
+  await dialog.locator("textarea").fill("  <em>Useful</em>  ");
+  await click("Publish review");
+  await wait("4.0 / 5");
+  await page.getByText(/1 positive · 50%/).waitFor();
+  await wait("<em>Useful</em>");
+  assert.equal(await page.locator(".specialist-reviews em").count(), 0);
+  await page.getByLabel("Sort reviews").selectOption("highest");
+  await page.locator("select:enabled[aria-label='Sort reviews']").waitFor();
+  assert.equal(reads.at(-1), "?sort=highest");
+  await fits();
+  await go("jobs/" + taskId);
+  await click("Edit review");
+  assert.equal(await dialog.locator("textarea").inputValue(), "<em>Useful</em>");
+  await dialog.getByRole("radio", { name: "4 stars" }).check();
+  await click("Save changes");
+  await dialog.waitFor({ state: "hidden" });
+  await go("service/hosted-" + skillId);
+  await wait("4.5 / 5");
+  await page.getByText(/2 positive · 100%/).waitFor();
+  detail.accepted_count = 2;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await wait("2 jobs accepted");
+  // A link can become unavailable between opening the task and clicking Edit.
+  await go("jobs/" + taskId);
+  denied = true;
+  const dialogOpened = page.waitForEvent("dialog", { timeout: 3000 });
+  const editing = click("Edit review");
+  const withdrawal = await dialogOpened;
+  assert.match(withdrawal.message(), /Delete your review/);
+  await withdrawal.dismiss();
+  await editing;
+  assert.equal(writes.length, 2);
+  denied = false;
+  await go("service/hosted-" + skillId);
+  await wait("4.5 / 5");
+  denied = true;
+  task.can_review = false;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await wait("This service is no longer available.");
+  assert.doesNotMatch(await page.locator("#view").innerText(), /Edit sound|Example|Useful|Lin|accepted/);
+  services.length = 0;
+  await go("jobs/" + taskId);
+  page.once("dialog", dialog => dialog.accept());
+  await click("Delete review");
+  await page.getByRole("button", { name: "Delete review" }).waitFor({ state: "detached" });
+  assert.deepEqual(writes, [{ stars: 3, comment: "<em>Useful</em>" }, { stars: 4, comment: "<em>Useful</em>" }, "DELETE"]);
+  assert.deepEqual(errors, []);
+});
+
+test("A changed audience clears a stale request and an unreadable review feed does not block a listed skill", async t => {
+  const { page, services, go, click, wait, errors, requests } = await browser(t, 390);
+  const specialist = { model: "", harness: "Demo runner", review_count: 0 };
+  services.push({ id: skillId, title: "Inside audio", author: "Lin", offer: "Edit a recording",
+    needs: "Clips", runtime: "kiro", audience: "extended", specialist, accepted_count: 0, price: 1 });
+  await page.route("**/api/v1/hosted/skills/" + skillId + "/reviews", route => route.fulfill({ status: 503 }));
+  await go("service/hosted-" + skillId);
+  await wait("Reviews are unavailable right now.");
+  await wait("Demo runner");
+  await wait("Not listed");
+  await wait("0 jobs accepted");
+  await click("Write a request");
+  await page.locator("#request-body").fill("My secret request");
+  services.length = 0;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await wait("This service is no longer available.");
+  assert.doesNotMatch(await page.locator("#view").innerText(), /Inside audio|Lin|request|Demo runner/);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});

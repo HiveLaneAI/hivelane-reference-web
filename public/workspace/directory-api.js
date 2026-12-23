@@ -32,16 +32,20 @@ export function credits(amount) {
   return amount + (amount === 1 ? " credit" : " credits");
 }
 
-export async function hostedServices() {
+export async function hostedServices(account) {
   let data;
-  try { data = await api("/v1/hosted/directory"); }
+  try {
+    data = account ? await api("/v1/hosted/search", undefined, false, undefined, { account })
+      : await api("/v1/hosted/directory");
+  }
   catch (error) {
     if (error.status === 404) return []; // Platform versions without hosting
     throw error;
   }
   return data.services.map(row => ({
     id: "hosted-" + row.id, title: row.title, description: row.offer,
-    provider: row.author, providerId: row.author, tags: ["Hosted skill", credits(row.price) + (row.runtime ? " per delivery" : "")], hosted: row,
+    provider: row.author, providerId: row.author, specialist: row.specialist,
+    tags: ["Hosted skill", credits(row.price) + (row.runtime ? " per delivery" : "")], hosted: row,
   }));
 }
 

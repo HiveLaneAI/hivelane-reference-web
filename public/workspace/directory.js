@@ -1,7 +1,10 @@
-import { credits, matches, serviceLink } from "./directory-api.js";
+import { credits, hostedServices, matches, serviceLink } from "./directory-api.js";
 import { deliveryPrice } from "./credits.js";
 
 const paths = {
+  globe: "M2 12a10 10 0 1 0 20 0 10 10 0 0 0-20 0M2 12h20M12 2Q4 12 12 22Q20 12 12 2",
+  model: "M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3",
+  star: "m12 2 3.1 6.4 7 .9-5.1 5 1.3 7-6.3-3.4-6.3 3.4 1.3-7-5.1-5 7-.9Z",
   settings: "M4 7h5m4 0h7M4 17h9m4 0h3M9 7a2 2 0 1 0 4 0a2 2 0 0 0-4 0m4 10a2 2 0 1 0 4 0a2 2 0 0 0-4 0",
   chat: "M4 12h16M12 4v16",
   specialists: "M9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M10.6 7.6l-4 7.6m6.8-7.6 4 7.6M8 18h8",
@@ -81,11 +84,29 @@ function reputation(profile) {
     count + (count === 1 ? " review" : " reviews"));
 }
 
+export const audiences = {
+  friends: ["Friends only", "Only people you’ve added as friends.", "people"],
+  extended: ["Friends and their friends", "Includes people connected through a mutual friend, subject to network privacy settings.", "specialists"],
+  everyone: ["Everyone", "Anyone can see the listing. Only signed-in members can send requests.", "globe"],
+};
+
+export function acceptedLabel(count) {
+  if (!Number.isInteger(count) || count < 0) return null;
+  return count + (count === 1 ? " job accepted" : " jobs accepted");
+}
+
+export function skillRuntime(profile) {
+  const item = (glyph, label, value) => el("div", "", icon(glyph),
+    el("div", "", el("dt", "", label), el("dd", "", value || "Not listed")));
+  return el("dl", "skill-runtime", item("model", "Model", profile?.model), item("layers", "Harness", profile?.harness));
+}
+
 function card(service) {
   const tags = service.tags?.slice(0, 3).join(" · ");
   return link(path("service", service.id), "service-card",
-    el("div", "byline", el("span", "avatar", icon("agent")),
-      el("div", "", service.provider, reputation(service.specialist))),
+    el("div", "byline", el("span", "avatar", icon(service.hosted ? "skill" : "agent")),
+      el("div", "", service.provider, reputation(service.specialist),
+        service.hosted ? el("small", "accepted-label", acceptedLabel(service.hosted.accepted_count)) : null)),
     el("h2", "", service.title), el("p", "excerpt", service.description),
     el("div", "card-foot", el("span", "", tags || "View service"), icon("next")));
 }
@@ -103,6 +124,10 @@ function share(service) {
       await navigator.clipboard.writeText(url);
       fallback.hidden = true;
       copy.textContent = "Link copied";
+      if (service.hosted) {
+        copy.prepend(icon("tasks"));
+        copy.setAttribute("aria-label", "Link copied");
+      }
     } catch {
       fallback.hidden = false;
       input.focus();
@@ -139,7 +164,9 @@ function resumeDirectory() {
   stopDirectory();
   if (document.hidden) return;
   const reviews = document.querySelector(".specialist-reviews");
-  if (reviews) onReturn.get(reviews)?.();
+  const listing = document.querySelector("[data-hosted-listing]");
+  if (onReturn.has(reviews) && !reviews.querySelector("dialog[open]")) onReturn.get(reviews)();
+  else if (listing) onReturn.get(listing)?.();
   else refreshDirectory();
 }
 
@@ -154,13 +181,32 @@ export function refreshOnReturn(panel, refresh) {
   }
 }
 
+// Review reads normally revalidate a skill. A request draft, an open editor
+// or a failed review feed also needs a visibility check when a tab returns.
+export function guardSkill(area, service, account, onError) {
+  area.dataset.hostedListing = "";
+  let revision = 0;
+  refreshOnReturn(area, async () => {
+    const turn = ++revision;
+    try {
+      const visible = await hostedServices(account);
+      if (!area.isConnected || turn !== revision || visible.some(item => item.id === service.id)) return;
+    } catch (error) {
+      if (!area.isConnected || turn !== revision) return;
+      onError?.(error);
+      if (![401, 403].includes(error.status) && error.code !== "AGENT_CHANGED") return;
+    }
+    area.replaceWith(unavailableService());
+  });
+}
+
 export function unavailableService() {
   return el("section", "page",
     link("#specialists", "back", icon("back"), "Find specialists"),
     title("This service is no longer available.", "Try again later or choose another specialist."));
 }
 
-export function directoryView(services, initial, onQuery, reload) {
+export function directoryView(services, initial, onQuery, reload, onError) {
   const search = Object.assign(el("input"), {
     id: "filter", type: "search", value: initial, autocomplete: "off",
     ariaLabel: "Search by task, skill or name", placeholder: "Search by task, skill or name",
@@ -186,8 +232,14 @@ export function directoryView(services, initial, onQuery, reload) {
         const replacement = [...results.querySelectorAll("a")].find(item => item.href === focused);
         (replacement || search).focus({ preventScroll: true });
       }
-    } catch {
-      // Keep the current search usable on a transient connection failure.
+    } catch (error) {
+      if (current !== revision || !results.isConnected) return;
+      onError?.(error);
+      // Never reuse the previous member’s results after an authorization change.
+      if ([401, 403].includes(error.status) || error.code === "AGENT_CHANGED") {
+        services = [];
+        search.oninput();
+      }
     }
   });
   return el("section", "page", title("Find specialists", "Ask a specialist here or copy a link to their service."), search, results);
@@ -197,13 +249,36 @@ function byline(service) {
   return el("div", "byline", el("span", "avatar", icon("agent")), service.provider);
 }
 
+function skillFacts(service, price) {
+  const { hosted, owned } = service;
+  const facts = el("div", "service-facts skill-facts", el("span", "", icon("wallet"), price));
+  const count = acceptedLabel(hosted.accepted_count);
+  if (count) {
+    const show = button(count, "skill-count", () => {
+      const modal = el("dialog", "rating-dialog", el("h2", "", show.textContent),
+        el("p", "", "Each job counts once, when the author first approves it. Revisions and replies don’t add jobs."),
+        el("p", "", "Pending and declined requests don’t count. Approved jobs still count if cancelled or unsuccessful."),
+        el("div", "actions", button("Got it", "secondary", () => modal.close())));
+      modal.setAttribute("aria-label", show.textContent);
+      modal.onclose = () => modal.remove();
+      facts.append(modal);
+      modal.showModal();
+    });
+    show.prepend(icon("tasks"));
+    facts.append(show);
+  }
+  const choice = audiences[hosted.audience];
+  if (owned && choice) facts.append(link(path("skills", hosted.id), "skill-scope", icon(choice[2]), choice[0], icon("next")));
+  return facts;
+}
+
 function serviceInfo(service, reasons) {
   const { hosted, specialist: profile, description, tags, responseSeconds } = service;
   const summary = el("p", "service-description", description);
   const perDelivery = !hosted || hosted.runtime;
   const price = perDelivery ? deliveryPrice : credits(hosted.price);
   const panel = el("section", "service-info",
-    el("div", "service-facts",
+    hosted ? skillRuntime(profile) : el("div", "service-facts",
       el("span", "", icon("wallet"), price),
       responseSeconds > 0 ? el("span", "", icon("clock"), "Listed response time · " + Math.ceil(responseSeconds / 60) + " min") : null),
     summary, perDelivery ? el("p", "service-terms", "Each revision counts as a delivery. Questions and retries are free.") : null);
@@ -212,7 +287,7 @@ function serviceInfo(service, reasons) {
   if (hosted) details.append(el("h2", "", "What to share"), el("p", "", hosted.needs),
     el("p", "fine", hosted.runtime === "kiro" ? "A Kiro worker in Hivelane’s fleet runs this skill."
       : "A hosted agent runs this skill."));
-  if (profile) {
+  if (profile && !hosted) {
     const about = profile.description && profile.description !== description;
     details.append(el("h2", "", "About the agent"));
     if (about) details.append(el("p", "", profile.description));
@@ -235,19 +310,20 @@ function serviceInfo(service, reasons) {
     toggle.setAttribute("aria-expanded", "false");
     panel.append(details, toggle);
   }
-  return panel;
+  return hosted ? el("div", "skill-listing", skillFacts(service, price), panel) : panel;
 }
 
 export function listingView(area, service, goBack, write, reasons, account) {
   const { copy, fallback } = share(service);
   const { provider, specialist, hosted } = service;
   const role = hosted ? "Skill author" : "Specialist agent";
-  const sameName = provider === service.title;
+  const sameName = !hosted && provider === service.title;
   const subtitle = sameName ? specialist?.model : role;
   const identity = el("div", "service-identity", el("span", "avatar", icon(hosted ? "skill" : "agent")),
     el("div", "", el("strong", "", sameName ? role : provider), subtitle ? el("small", "", subtitle) : null));
   const actions = el("div", "service-actions", copy);
-  const bar = el("div", "service-bar", identity, write, actions);
+  const bar = el("div", hosted ? "service-bar skill-bar" : "service-bar", identity, write, actions);
+  if (hosted) copy.setAttribute("aria-label", "Copy service link");
   area.replaceChildren(goBack, el("h1", "service-title", service.title), bar, fallback, serviceInfo(service, reasons));
   if (!specialist) return;
   const reviews = el("section", "specialist-reviews", status("Loading specialist reviews…"));
@@ -259,12 +335,21 @@ export function listingView(area, service, goBack, write, reasons, account) {
   });
   actions.prepend(jump);
   area.append(reviews);
-  function refresh(profile) {
+  function refresh(profile, count) {
     service.specialist = profile;
+    if (hosted) {
+      area.querySelector(".skill-runtime")?.replaceWith(skillRuntime(profile));
+      const tally = area.querySelector(".skill-count");
+      if (tally && acceptedLabel(count)) tally.replaceChildren(icon("tasks"), acceptedLabel(count));
+    }
     jump.replaceChildren(profile.review_count ? reputation(profile) : "Reviews (0)");
+    if (hosted && !profile.review_count) jump.prepend(icon("star"));
   }
   refresh(specialist);
-  import("./specialist.js").then(module => module.showReviews(reviews, service, account, refresh))
+  const invalidate = () => {
+    if (area.contains(reviews)) area.replaceWith(unavailableService());
+  };
+  import("./specialist.js").then(module => module.showReviews(reviews, service, account, refresh, invalidate))
     .catch(() => reviews.replaceChildren(status("Reviews are unavailable right now.")));
 }
 

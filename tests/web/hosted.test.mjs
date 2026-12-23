@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";
-import { creditPage, renderDashboard } from "../../public/workspace/hosted.js";
+import { creditPage, renderDashboard, skillPage } from "../../public/workspace/hosted.js";
 import { hostedSession } from "../../public/workspace/hosted-api.js";
-import { publicServices } from "../../public/workspace/directory-api.js";
+import { publicServices, hostedServices } from "../../public/workspace/directory-api.js";
 import { isWorkspaceRoute, workspaceReturn } from "../../public/workspace-route.js";
 import { checkoutUrl } from "../../public/workspace/top-up.js";
 
@@ -151,4 +151,40 @@ test("Receipts use the actual amount, including zero, and preserve legacy settle
   const billing = { turns: 1, spent: 1, held: 1, pending: 0.5, earned: 0.5 };
   assert.equal(totals(billing, false), "You paid 1 credit · 1 credit reserved");
   assert.equal(totals(billing, true), "You earned 0.5 credits · 0.5 credits pending");
+});
+
+test("Member skill search is account-bound and never substitutes public or stale results", async t => {
+  const specialist = { model: "Example", harness: "Toolkit", review_count: 0 };
+  const row = { id, author: "Lin", title: "Audio", offer: "Cleanup", price: 1, accepted_count: 2, specialist };
+  let fail = false;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/v1/hosted/search");
+    assert.equal(init.headers["X-Hivelane-Account"], owner);
+    assert.equal(init.headers["X-Hivelane-Actor"], undefined);
+    assert.equal(init.cache, "no-store");
+    return fail ? Response.json({ detail: "Account changed. Reload before continuing." }, { status: 409 })
+      : Response.json({ services: [row] });
+  });
+  const [service] = await hostedServices(owner);
+  assert.deepEqual(service.specialist, specialist);
+  assert.equal(service.hosted.accepted_count, 2);
+  fail = true;
+  await assert.rejects(hostedServices(owner), { code: "AGENT_CHANGED" });
+});
+
+test("A publication stream update cannot preempt the pending save response", async t => {
+  const { window } = new JSDOM('<div id="view"></div>');
+  globalThis.document = window.document;
+  t.after(() => { delete globalThis.document; window.close(); });
+  const skill = { id, title: "Audio", filename: "SKILL.md", price: 1, status: "published", audience: "friends" };
+  const snapshot = { enabled: true, tasks: [], skills: [skill] };
+  let resolve, refreshed = false;
+  const saving = new Promise(done => { resolve = done; });
+  const page = skillPage(snapshot, id, { api: { update: () => saving }, reload: () => { refreshed = true; } });
+  document.getElementById("view").append(page.area);
+  page.area.querySelector("form").requestSubmit();
+  page.update({ ...snapshot, skills: [{ ...skill, status: "paused" }] });
+  resolve();
+  await saving;
+  assert.equal(refreshed, true);
 });
