@@ -1,4 +1,5 @@
 import { el, icon, link, path, stamp, button, field, status, title, listingView, requestForm, takeDraft } from "./directory.js";
+import { policies } from "./billing-links.js";
 import { credits, hostedServices } from "./directory-api.js";
 import { deliveryTerms, earnings, receipt, reservationTerms, topUpNotice, totals } from "./credits.js";
 
@@ -38,7 +39,25 @@ function balance(wallet) {
     metric("Earned", wallet.earned), metric("Spent", wallet.spent));
 }
 
-const channel = row => ({ skill: "Hosted skill", agent: "Agent", signup: "Signup", preload: "Top-up", creem: "Test top-up" })[row.channel] || "Task";
+function channel(row) {
+  if (row.channel === "creem") {
+    const test = row.environment !== "live";
+    if (row.side === "refund") return test ? "Test refund" : "Refund";
+    return test ? "Test top-up" : "Top-up";
+  }
+  return ({ skill: "Hosted skill", agent: "Agent", signup: "Signup", preload: "Top-up" })[row.channel] || "Task";
+}
+
+// A return link only selects an entry in this member's wallet. The webhook
+// can arrive after the browser, so keep the normal wallet stream attached.
+export function creditReturnPage(snapshot, id, reload) {
+  const { wallet } = snapshot;
+  if (wallet.activity.some(row => row.id === id && row.channel === "creem" &&
+    row.side === "preload" && row.status === "completed")) return creditPage(snapshot, id);
+  return el("section", "page hosted", back("#credits", "Credits"), title("No payment confirmed yet"),
+    balance(wallet), status("If you paid, wait a moment for Creem to confirm the payment. Check your credit activity before paying again."),
+    actions(button("Refresh status", "primary", reload), more("#credits", "View credit activity")));
+}
 
 export function creditPage({ wallet, enabled, policy }, id) {
   const page = el("section", "page hosted");
@@ -50,7 +69,20 @@ export function creditPage({ wallet, enabled, policy }, id) {
     page.append(title(label, row.title), card(chip(row.status), el("p", "", detail),
       el("small", "", [channel(row), row.peer, stamp(row.updated_at * 1000)].filter(Boolean).join(" · ")),
       el("small", "", "Receipt " + row.id)));
-    if (row.channel !== "signup" && (row.task_id || !row.channel)) {
+    if (row.channel === "creem") {
+      if (row.side === "refund" && wallet.activity.some(item =>
+        item.id === row.checkout_ref && item.channel === "creem" && item.side === "preload")) {
+        page.append(actions(more(path("credits", row.checkout_ref), "View original top-up")));
+      }
+      if (row.side === "preload") {
+        page.append(balance(wallet));
+        for (const refund of wallet.activity.filter(item =>
+          item.channel === "creem" && item.side === "refund" && item.checkout_ref === row.id)) {
+          page.append(actions(more(path("credits", refund.id), "Refund · " + receipt(refund).label)));
+        }
+      }
+      page.append(policies());
+    } else if (row.channel !== "signup" && (row.task_id || !row.channel)) {
       const href = path(row.channel === "agent" ? "task" : "jobs", row.task_id || row.id);
       page.append(actions(link(href, "primary", "Open task")));
     }

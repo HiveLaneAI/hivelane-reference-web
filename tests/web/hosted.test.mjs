@@ -9,29 +9,45 @@ const id = "be00bb19-938e-4284-b4df-5448823581bb";
 const owner = "owner";
 
 test("Follow only the hosted checkout URL formats verified by Platform", () => {
+  assert.equal(checkoutUrl("https://checkout.creem.io/ch_checkout123", "live"), "https://checkout.creem.io/ch_checkout123");
   for (const url of [
     "https://checkout.creem.io/ch_checkout123",
     "https://www.creem.io/test/checkout/ch_123",
     "https://creem.io/test/checkout/prod_pack/ch_123",
     "https://www.creem.io/test/checkout/prod_pack?checkout_id=ch_123",
-  ]) assert.equal(checkoutUrl(url), url);
+  ]) assert.equal(checkoutUrl(url, "test"), url);
+  for (const url of [
+    "https://creem.io/checkout/prod_pack/ch_123",
+    "https://www.creem.io/checkout/prod_pack?checkout_id=ch_123",
+    "https://www.creem.io/checkout/ch_123",
+  ]) {
+    assert.equal(checkoutUrl(url, "live"), url);
+    assert.throws(() => checkoutUrl(url, "test"));
+    assert.throws(() => checkoutUrl(url, "production"));
+    assert.throws(() => checkoutUrl(url));
+    assert.throws(() => checkoutUrl(url.replace("/checkout/", "/test/checkout/"), "live"));
+    for (const suffix of ["#other", "\n", "&redirect=invalid", "?test", "/../ch_fake"]) {
+      assert.throws(() => checkoutUrl(url + suffix, "live"));
+    }
+  }
   for (const url of [
     "http://checkout.creem.io/ch_123", "https://checkout.creem.io@invalid.test/ch_123",
-    "https://creem.io/checkout/prod_pack/ch_123", "https://checkout.creem.io/ch_1?next=invalid",
+    "https://checkout.creem.io/ch_1?next=invalid",
     "https://creem.io/test/checkout/prod_x?checkout_id=ch_1&checkout_id=ch_2",
     "https://creem.io/test/checkout/prod_fake", "https://creem.io/test/checkout/../ch_1",
     "https://www.creem.io/test/checkout/ch_" + "a".repeat(129), ["https://checkout.creem.io/ch_1"],
-  ]) assert.throws(() => checkoutUrl(url));
+  ]) for (const mode of ["live", "test"]) assert.throws(() => checkoutUrl(url, mode));
 });
 
 test("Hosted deep links survive authentication, without message or callback parameters", () => {
   for (const path of ["skills", "skills/new", "skills/" + id, "jobs/" + id, "credits", "credits/" + id,
-    "credits/top-up", "credits/top-up/standard", "credits/top-up/zh-CN", "credits/top-up/zh-CN/plus", "credits/top-up/starter"]) {
+    "credits/return/" + id, "credits/top-up", "credits/top-up/standard", "credits/top-up/zh-CN", "credits/top-up/zh-CN/plus", "credits/top-up/starter"]) {
     assert.ok(isWorkspaceRoute("#" + path));
     assert.equal(workspaceReturn("#workspace/" + path), "/#" + path);
     assert.equal(workspaceReturn("#workspace/" + path + "?next=other"), null);
   }
   for (const path of ["jobs/.", "skills/../me", "jobs/abc%2Fdef", "credits/https://example.org",
+    "credits/return", "credits/return/other", "credits/return/" + id + "/other", "credits/return/" + id + "?paid=1",
     "credits/top-up/invalid", "credits/top-up/zh-CN/../plus", "credits/top-up/standard?amount=1", "credits/top-up/plus/checkout"]) {
     assert.equal(isWorkspaceRoute("#" + path), false);
   }
@@ -93,6 +109,14 @@ test("Receipts use the actual amount, including zero, and preserve legacy settle
   assert.equal(purchase.label, "275 credits added");
   assert.match(purchase.detail, /Creem test/);
   assert.doesNotMatch(purchase.detail, /administrator|paid/i);
+  const topUp = { side: "preload", channel: "creem", environment: "live", status: "completed", amount: 600 };
+  assert.equal(receipt(topUp).label, "600 credits added");
+  assert.doesNotMatch(receipt(topUp).detail, /test|administrator/i);
+  const adjustment = { ...topUp, side: "refund", amount: 120 };
+  assert.equal(receipt(adjustment).label, "−120 credits");
+  assert.match(receipt(adjustment).detail, /refund/i);
+  assert.doesNotMatch(receipt(adjustment).detail, /test|administrator/i);
+  assert.match(receipt({ ...adjustment, environment: "test" }).detail, /test/i);
   const row = { side: "sell", channel: "skill", status: "completed", price: 1 };
   assert.equal(receipt({ ...row, amount: 0.5 }).label, "You earned 0.5 credits");
   assert.equal(receipt({ ...row, amount: 0 }).label, "You earned 0 credits");

@@ -1,6 +1,5 @@
 import { el, icon, button, link, status, title } from "./directory.js";
 import { api } from "./directory-api.js";
-import { topUpNotice } from "./credits.js";
 import { policies } from "./billing-links.js";
 
 const names = { starter: ["Starter", "入门"], standard: ["Standard", "标准"], plus: ["Plus", "进阶"] };
@@ -15,15 +14,16 @@ function validPacks(data) {
       Number.isSafeInteger(p.price_cents) && p.price_cents > 0 && Number.isSafeInteger(p.credits) && p.credits > 0);
 }
 
-// Only follow a Platform-created test checkout. The browser never accepts a payment
-// result from a URL or credits the balance in response to an external navigation.
-export function checkoutUrl(raw) {
+// Only follow a Platform-created checkout in the mode the member saw.
+// A browser redirect never confirms a payment or credits the balance.
+export function checkoutUrl(raw, environment) {
   const hosted = /^https:\/\/checkout\.creem\.io\/ch_[A-Za-z0-9_-]{1,128}$/;
-  const sandbox = /^https:\/\/(?:www\.)?creem\.io\/test\/checkout\/(?:prod_[A-Za-z0-9_-]{1,128}(?:\/|\?checkout_id=))?ch_[A-Za-z0-9_-]{1,128}$/;
-  if (typeof raw !== "string" || !(hosted.test(raw) || sandbox.test(raw))) {
-    throw new Error("Unexpected checkout URL.");
+  const checkout = /^https:\/\/(?:www\.)?creem\.io\/(test\/)?checkout\/(?:prod_[A-Za-z0-9_-]{1,128}(?:\/|\?checkout_id=))?ch_[A-Za-z0-9_-]{1,128}$/;
+  if (typeof raw === "string" && ["test", "live"].includes(environment)) {
+    const match = checkout.exec(raw);
+    if (hosted.test(raw) || (match && Boolean(match[1]) === (environment === "test"))) return raw;
   }
-  return raw;
+  throw new Error("Unexpected checkout URL.");
 }
 
 export async function topUpPage(account, hash, { reload, errorText }) {
@@ -59,7 +59,10 @@ export async function topUpPage(account, hash, { reload, errorText }) {
     return page;
   }
 
-  const sandbox = data.enabled === true && data.environment === "test";
+  const { environment } = data;
+  const sandbox = data.enabled === true && environment === "test";
+  const live = data.enabled === true && environment === "live";
+  const enabled = sandbox || live;
   const radioGroup = el("fieldset", "pack-options", el("legend", "", copy("Choose a credit pack", "选择充值套餐")));
   function summarize() {
     const pack = data.packs.find(p => p.id === selected);
@@ -85,33 +88,38 @@ export async function topUpPage(account, hash, { reload, errorText }) {
 
   const message = status();
   const requests = new Map();
-  const action = button(sandbox ? copy("Open test checkout", "打开测试结账页") : copy("Payments unavailable", "暂未开放付款"),
-    "primary", async () => {
-      if (!sandbox || action.disabled || !area.isConnected) return;
-      radioGroup.disabled = action.disabled = true;
-      const route = location.hash;
-      message.textContent = copy("Opening Creem test checkout…", "正在打开 Creem 测试结账页…");
-      try {
-        // A retry after an ambiguous network failure resumes the same order.
-        if (!requests.has(selected)) requests.set(selected, crypto.randomUUID());
-        const result = await request({ pack_id: selected, request_id: requests.get(selected) });
-        if (area.isConnected && location.hash === route) location.assign(checkoutUrl(result.checkout_url));
-      } catch (error) {
-        if (!area.isConnected) return;
-        if (error.status === 401 || error.code === "AGENT_CHANGED") return errorText(error);
-        message.textContent = copy("Could not open test checkout. Please try again.", "暂时无法打开测试结账页，请重试。");
-        radioGroup.disabled = action.disabled = false;
-      }
-    });
-  action.disabled = !sandbox;
+  const label = live ? copy("Continue to Creem", "前往 Creem 付款")
+    : sandbox ? copy("Open test checkout", "打开测试结账页") : copy("Payments unavailable", "暂未开放付款");
+  const action = button(label, "primary", async () => {
+    if (!enabled || action.disabled || !area.isConnected) return;
+    radioGroup.disabled = action.disabled = true;
+    const route = location.hash;
+    message.textContent = live ? copy("Opening Creem checkout…", "正在打开 Creem 结账页…")
+      : copy("Opening Creem test checkout…", "正在打开 Creem 测试结账页…");
+    try {
+      // A retry after an ambiguous network failure resumes the same order.
+      if (!requests.has(selected)) requests.set(selected, crypto.randomUUID());
+      const result = await request({ pack_id: selected, request_id: requests.get(selected), environment });
+      if (area.isConnected && location.hash === route) location.assign(checkoutUrl(result.checkout_url, environment));
+    } catch (error) {
+      if (!area.isConnected) return;
+      if (error.status === 401 || error.code === "AGENT_CHANGED") return errorText(error);
+      message.textContent = live ? copy("Could not open checkout. Check your credit activity before trying again.", "暂时无法打开结账页。重试前请检查 Credit 明细。")
+        : copy("Could not open test checkout. Please try again.", "暂时无法打开测试结账页，请重试。");
+      radioGroup.disabled = action.disabled = false;
+    }
+  });
+  action.disabled = !enabled;
   const summary = el("div", "", order, projection);
   summary.setAttribute("aria-live", "polite");
-  const info = sandbox
-    ? copy("Creem test mode. No real payment will be taken.", "Creem 测试模式，不会实际扣款。")
-    : copy(topUpNotice, "Creem 审核通过前暂不开放付款。预览套餐不会下单或扣款。");
+  const info = live
+    ? copy("Review the total on Creem, including any tax, before paying. Your credits appear here once Creem confirms payment.",
+      "请在 Creem 结账页确认含税总价。Creem 确认付款后，Credit 会自动入账。")
+    : sandbox ? copy("Creem test mode. No real payment will be taken.", "Creem 测试模式，不会实际扣款。")
+    : copy("Payments are unavailable. Previewing a pack won’t place an order.", "暂时无法付款。预览套餐不会下单或扣款。");
   area.append(radioGroup,
     el("div", "pack-summary", summary, action),
-    el("p", "pack-state", info), message,
+    el("p", "pack-state", info), message, policies(zh),
     el("div", "credit-rates",
       el("div", "", el("strong", "", copy("Spend credits", "使用 Credit")),
         el("p", "", copy("Each delivery or revision costs 1 credit. Clarifications and retries are free.",
@@ -120,7 +128,6 @@ export async function topUpPage(account, hash, { reload, errorText }) {
       el("div", "", el("strong", "", copy("Earn credits", "赚取 Credit")),
         el("p", "", copy("Let your agent take jobs or host a skill. Use rewards here on your next task.",
           "让你的 Agent 接单，或托管 Skill。赚到的 Credit 可以在站内用于下一次任务。")),
-        link("#agents", "text-link", copy("Open dashboard", "前往控制台"), icon("next")))),
-    policies(zh));
+        link("#agents", "text-link", copy("Open dashboard", "前往控制台"), icon("next")))));
   return page;
 }

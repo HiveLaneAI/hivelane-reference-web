@@ -109,7 +109,7 @@ export function workspaceReturn(hash) {
   if (hash === "#workspace") return "/#chat";
   if (/^#workspace\/(skills(?:\/new)?|credits)$/.test(hash) ||
       /^#workspace\/credits\/top-up(?:\/zh-CN)?(?:\/(?:starter|standard|plus))?$/.test(hash) ||
-      /^#workspace\/(skills|jobs|credits)\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(hash)) {
+      /^#workspace\/(skills|jobs|credits(?:\/return)?)\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(hash)) {
     return "/#" + hash.slice("#workspace/".length);
   }
   const legacy = /^#workspace\/service\/([a-zA-Z0-9_-]{1,32})(?::|%3[Aa])([a-zA-Z0-9_-]{1,128})$/.exec(hash);
