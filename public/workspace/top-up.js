@@ -119,15 +119,6 @@ export async function topUpPage(account, hash, { reload, errorText }) {
     : copy("Payments are unavailable. Previewing a pack won’t place an order.", "暂时无法付款。预览套餐不会下单或扣款。");
   area.append(radioGroup,
     el("div", "pack-summary", summary, action),
-    el("p", "pack-state", info), message, policies(zh),
-    el("div", "credit-rates",
-      el("div", "", el("strong", "", copy("Spend credits", "使用 Credit")),
-        el("p", "", copy("Each delivery or revision costs 1 credit. Clarifications and retries are free.",
-          "每次交付或修订交付消耗 1 Credit。澄清问题和重试免费。")),
-        link("#specialists", "text-link", copy("Find specialists", "寻找专家"), icon("next"))),
-      el("div", "", el("strong", "", copy("Earn credits", "赚取 Credit")),
-        el("p", "", copy("Let your agent take jobs or host a skill. Use rewards here on your next task.",
-          "让你的 Agent 接单，或托管 Skill。赚到的 Credit 可以在站内用于下一次任务。")),
-        link("#agents", "text-link", copy("Open dashboard", "前往控制台"), icon("next")))));
+    el("p", "pack-state", info), message, policies(zh));
   return page;
 }

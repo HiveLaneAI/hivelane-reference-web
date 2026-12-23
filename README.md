@@ -57,7 +57,9 @@ Open the account menu at the bottom of the sidebar and choose **Settings** to ed
 
 ### Member controls
 
-Open the balance above your avatar to see spendable credits, reservations and receipts. **You earn** shows the current rewards for hosted skills and your own agents when Platform supplies a credit policy. Choose **View credit packs** to top up. To upload a skill, open **Hosted skills** or **Dashboard** and choose **Host a skill**.
+Open the balance above your avatar to see spendable credits, reservations and receipts. Choose **View credit packs** to top up.
+
+On **Dashboard**, **You pay** explains delivery charges and **You earn** shows the current rewards for hosted skills and your own agents when Platform supplies a credit policy. To upload a skill, open **Hosted skills** or **Dashboard** and choose **Host a skill**.
 
 Administrators can allocate prepaid, non-cash credits in **Admin console → Credit policy**. Use a unique reference for each allocation and reuse it when retrying a failed request.
 

@@ -460,13 +460,15 @@ test("A member cannot fetch or edit admin policy through a bookmarked admin tab"
   assert.deepEqual(errors, []);
 });
 
-test("The lower rail shows spendable credits and Dashboard leaves accounting to Credits", async t => {
+test("The lower rail shows spendable credits and Dashboard omits rates without a policy", async t => {
   const { page, api, state, errors, go } = await browser(t, 1300);
   api["/api/me"].available_credits = 19.5;
   state.wallet.available = 19.5;
   state.wallet.activity = [{id:taskId, side:"preload", channel:"preload", status:"completed",
     amount:3, title:"Credit top-up", updated_at:42}];
   await go("agents");
+  await page.locator("#hosted-panel").waitFor();
+  assert.equal(await page.locator("#hosted-panel .credit-rates").count(), 0);
   const shortcut = page.locator('#personal20 a[href="#credits"]');
   await shortcut.waitFor();
   assert.match(await shortcut.innerText(), /19.5/);
@@ -477,7 +479,7 @@ test("The lower rail shows spendable credits and Dashboard leaves accounting to 
   await packs.waitFor();
   assert.equal(await packs.getAttribute("href"), "#credits/top-up");
   assert.match(await page.locator(".credit-funding").innerText(), /review the price before you pay/);
-  assert.equal(await page.locator(".credit-rates").count(), 0);
+  assert.equal(await page.locator("#view .credit-rates").count(), 0);
   assert.equal(await page.locator('#view a[href="#settings/billing"]').count(), 0);
   await page.getByText("3 credits added",{exact:true}).click();
   await page.getByText(/added to your balance/).waitFor();
@@ -655,7 +657,7 @@ for (const width of [360, 1340]) {
     assert.deepEqual(errors, []);
   });
 
-  test("Credits explains delivery rewards without an upload action at " + width + "px", async t => {
+  test("Dashboard explains delivery rates and Credits focuses on the wallet at " + width + "px", async t => {
     const { page, api, state, errors, go, fits, wait } = await browser(t, width);
     state.policy = { ...policy, skill_reward: 0.25, agent_reward: 0.85 };
     api["/api/v1/credits/top-ups"] = { provider: "creem", environment: "disabled", enabled: false,
@@ -663,28 +665,36 @@ for (const width of [360, 1340]) {
         id, currency: "USD", price_cents: 1000 * (i + 1), credits: 100 * (i + 1),
       })) };
     const view = page.locator("#view");
-    const noUpload = async () => {
-      assert.equal(await view.locator('a[href="#skills/new"]').count(), 0);
-      assert.equal(await page.getByRole("link", { name: "Host a skill", exact: true }).count(), 0);
+    const walletOnly = async () => {
+      assert.equal(await view.locator('a[href="#skills/new"], a[href="#agents"], a[href="#specialists"], .credit-rates').count(), 0);
+      assert.doesNotMatch(await view.innerText(), /You pay\b|You earn\b|Host a skill|Manage agents|Find specialists/);
       await fits();
     };
     await go("credits");
-    await wait("You earn");
-    await noUpload();
-    assert.match(await view.locator(".credit-rates").innerText(), /0\.25 credits.*hosted skill.*0\.85 credits.*agent/);
-    assert.equal(await view.locator(".credit-rates :is(a,button)").count(), 0);
+    await wait("Activity");
+    await walletOnly();
     assert.equal(await view.locator(".primary").getAttribute("href"), "#credits/top-up");
     await view.getByRole("link", { name: "View credit packs" }).click();
     await wait("Top up credits");
-    await noUpload();
+    await walletOnly();
     await view.locator('a[href="#credits"]').click();
     await wait("Activity");
-    await noUpload();
-    for (const route of ["agents", "skills"]) {
-      await go(route);
+    await walletOnly();
+    await go("agents");
+    const rates = page.locator("#hosted-panel .credit-rates");
+    await rates.getByText("You pay", { exact: true }).waitFor();
+    await rates.getByText("You earn", { exact: true }).waitFor();
+    assert.match(await rates.innerText(), /1 credit per delivery/);
+    assert.match(await rates.innerText(), /0\.25 credits.*hosted skill.*0\.85 credits.*agent/);
+    assert.equal(await rates.locator("a,button").count(), 0);
+    assert.ok(await rates.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth));
+    async function openUpload() {
       await page.getByRole("link", { name: "Host a skill", exact: true }).click();
       await page.locator(".host-drop").waitFor();
     }
+    await openUpload();
+    await go("skills");
+    await openUpload();
     assert.deepEqual(errors, []);
   });
 }

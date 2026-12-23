@@ -117,7 +117,6 @@
   flex-wrap:wrap; gap:12px; background:#eff3ee; padding:15px 18px; border-radius:13px; font-size:14px }
 .credit-funding>div { flex:1 1 300px }
 .credit-funding p { font-size:13px; margin:5px 0 0 }
-.hosted .credit-links { column-gap:24px }
 
 /* One-time credit packs. The selected pack and its price are visible before checkout. */
 .credit-packs { font-variant-numeric:tabular-nums }
@@ -149,8 +148,6 @@
 .pack-summary p { margin-top:3px;font-size:13px }
 .pack-summary button:disabled { color:#535d58;background:#e1e6e1;opacity:1;cursor:not-allowed }
 .pack-state { margin:12px 0 0;font-size:13px }
-.credit-packs .credit-rates { padding-top:22px;border-top:1px solid var(--rule);gap:16px 32px }
-.credit-packs .credit-rates a { color:var(--deep);width:fit-content;margin-top:3px;font-weight:500 }
 .credit-packs .billing-policies a { color:var(--muted);text-decoration:underline;text-underline-offset:3px }
 @media(min-width:701px) and (max-width:980px), (max-width:685px){
   .pack-options { grid-template-columns:minmax(0,1fr);gap:9px }
