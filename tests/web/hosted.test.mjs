@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { JSDOM } from "jsdom";
+import { creditPage, renderDashboard } from "../../public/workspace/hosted.js";
 import { hostedSession } from "../../public/workspace/hosted-api.js";
 import { publicServices } from "../../public/workspace/directory-api.js";
 import { isWorkspaceRoute, workspaceReturn } from "../../public/workspace-route.js";
@@ -7,6 +9,30 @@ import { checkoutUrl } from "../../public/workspace/top-up.js";
 
 const id = "be00bb19-938e-4284-b4df-5448823581bb";
 const owner = "owner";
+
+test("Changing or withdrawing the policy updates Dashboard rates, even with existing skills", t => {
+  const { window } = new JSDOM();
+  globalThis.document = window.document;
+  t.after(() => { delete globalThis.document; window.close(); });
+  const panel = document.createElement("div");
+  const snapshot = {
+    enabled: true, tasks: [], skills: [{ id, title: "Audio editing", price: 1, status: "published" }],
+    policy: { turn_price: 1, skill_reward: 0.4, agent_reward: 0.9 },
+    wallet: { available: 100, pending: 0, held: 0, earned: 0, spent: 0, activity: [] },
+  };
+  renderDashboard(panel, snapshot);
+  assert.match(panel.querySelector(".credit-rates").textContent, /You pay.*You earn.*0\.4 credits.*0\.9 credits/);
+  assert.equal(creditPage(snapshot).querySelector(".credit-rates"), null);
+  snapshot.policy.skill_reward = 0.3;
+  renderDashboard(panel, snapshot);
+  assert.equal(panel.querySelectorAll(".credit-rates").length, 1);
+  assert.match(panel.textContent, /0\.3 credits/);
+  assert.doesNotMatch(panel.textContent, /0\.4 credits/);
+  delete snapshot.policy;
+  renderDashboard(panel, snapshot);
+  assert.equal(panel.querySelector(".credit-rates"), null);
+  assert.match(panel.textContent, /Audio editing/);
+});
 
 test("Follow only the hosted checkout URL formats verified by Platform", () => {
   assert.equal(checkoutUrl("https://checkout.creem.io/ch_checkout123", "live"), "https://checkout.creem.io/ch_checkout123");

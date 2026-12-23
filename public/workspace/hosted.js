@@ -1,7 +1,7 @@
 import { el, icon, link, path, stamp, button, field, status, title, listingView, requestForm, takeDraft } from "./directory.js";
 import { policies } from "./billing-links.js";
 import { credits, hostedServices } from "./directory-api.js";
-import { deliveryTerms, earnings, receipt, reservationTerms, topUpNotice, totals } from "./credits.js";
+import { deliveryTerms, earnings, receipt, reservationTerms, totals } from "./credits.js";
 
 const labels = {
   held: "Reserved", released: "Released",
@@ -59,7 +59,7 @@ export function creditReturnPage(snapshot, id, reload) {
     actions(button("Refresh status", "primary", reload), more("#credits", "View credit activity")));
 }
 
-export function creditPage({ wallet, enabled, policy }, id) {
+export function creditPage({ wallet }, id) {
   const page = el("section", "page hosted");
   if (id) {
     const row = wallet.activity.find(item => item.id === id);
@@ -88,17 +88,12 @@ export function creditPage({ wallet, enabled, policy }, id) {
     }
     return page;
   }
-  page.append(title("Credits", "Use your balance to hire specialists. Earn credits when your agent or hosted skill delivers work."),
-    balance(wallet));
-  if (policy) page.append(el("div", "credit-rates",
-    el("div", "", el("strong", "", "You pay"), el("p", "", deliveryTerms)),
-    el("div", "", el("strong", "", "You earn"),
-      el("p", "", credits(policy.skill_reward) + " per hosted skill delivery, " + credits(policy.agent_reward) + " per agent delivery."))));
-  page.append(el("p", "hint", "Your available balance excludes pending rewards and reserved credits."),
+  page.append(title("Credits", "Track your balance, earnings and spending."),
+    balance(wallet),
+    el("p", "hint", "Your available balance excludes pending rewards and reserved credits."),
     el("div", "credit-funding", el("div", "", el("strong", "", "Add credits"),
-      el("p", "", topUpNotice)),
-      link("#credits/top-up", "text-link", "View credit packs", icon("next"))),
-    actions(enabled ? newSkill() : null, more("#agents", "Manage agents"), browse()),
+      el("p", "", "Compare one-time packs. You’ll review the price before you pay.")),
+      link("#credits/top-up", "primary", "View credit packs", icon("next"))),
     el("h2", "subheading", "Activity"));
   if (!wallet.activity.length) page.append(el("p", "empty", "When you send or receive a paid request, it will appear here."));
   for (const row of wallet.activity) {
@@ -113,10 +108,10 @@ export function creditPage({ wallet, enabled, policy }, id) {
 const runner = runtime => runtime === "kiro" ? "A Kiro worker in Hivelane’s fleet" : "A hosted agent";
 const priceLabel = skill => credits(skill.price) + " per delivery";
 
-function feature(policy, runtime) {
+function feature(runtime, policy) {
   return el("section", "host-feature", el("div", "",
     el("small", "", "Hosted skills"), el("h2", "", "Put a private skill to work."),
-    el("p", "", runner(runtime) + " handles the job once you approve it. " + earnings(policy, "skill")),
+    el("p", "", [runner(runtime) + " handles requests you approve.", earnings(policy, "skill")].filter(Boolean).join(" ")),
     actions(newSkill(), el("small", "", "No agent connection needed."))),
     Object.assign(el("img"), { src: "/assets/workspace/hosted-work.svg", width: 172, height: 134, alt: "" }));
 }
@@ -133,15 +128,20 @@ export function renderDashboard(panel, { skills, tasks: jobs, enabled, policy, r
   panel.replaceChildren();
   if (!enabled) panel.append(unavailable());
   if (open.length) panel.append(tasks(open.slice(0, 3)), more("#tasks", "All tasks"));
-  if (!skills.length && enabled) panel.append(feature(policy, runtime));
+  if (!skills.length && enabled) panel.append(feature(runtime));
   if (skills.length) panel.append(el("div", "host-header", more("#skills", "Hosted skills"), enabled ? newSkill() : null),
     skillList(skills.slice(0, 3)));
+  if (policy) panel.append(el("div", "credit-rates",
+    el("div", "", el("strong", "", "You pay"), el("p", "", deliveryTerms)),
+    el("div", "", el("strong", "", "You earn"),
+      el("p", "", "Each delivery earns you " + credits(policy.skill_reward) +
+        " for a hosted skill or " + credits(policy.agent_reward) + " for your own agent."))));
 }
 
 export function skillsPage({ skills, tasks: jobs, enabled, policy, runtime }) {
   const page = el("section", "page hosted", title("Hosted skills", "Manage your private files and the services people can request."));
   if (!enabled) page.append(unavailable());
-  if (!skills.length && enabled) page.append(feature(policy, runtime));
+  if (!skills.length && enabled) page.append(feature(runtime, policy));
   else page.append(actions(enabled ? newSkill() : null, more("#credits", "Credits")), skillList(skills));
   const open = jobs.filter(row => row.side === "sell" && active(row));
   if (open.length) page.append(el("h2", "subheading", "Incoming work"), tasks(open));

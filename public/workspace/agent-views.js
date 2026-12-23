@@ -1,7 +1,8 @@
-import { connectionGuidance, deliveryInfo, purposeNames, replySetupAgent, workerRoute } from "../agent-setup.js";
+import { connectionGuidance, deliveryInfo, jobAvailability, listingStatus, purposeNames, replySetupAgent, workerRoute } from "../agent-setup.js";
 import { createDeliverySettings } from "../delivery-settings.js";
 import { createServiceEditor } from "./agent-services.js";
 import { earnings } from "./credits.js";
+import { stamp } from "./directory.js";
 
 const tabs = {
   overview: "Overview", activity: "Activity", services: "Services",
@@ -207,7 +208,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
         for (const agent of context.tracked) {
           const updated = identities.agents.find(item => item.id === agent.id && item.active);
           if (!updated) return load();
-          Object.assign(agent, updated);
+          Object.assign(agent, updated, { worker_availability: updated.worker_availability });
         }
         context.renderActivity(rows);
       },
@@ -216,7 +217,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
 
   function showActivity(context, rows, render, agents = []) {
     let snapshot;
-    context.tracked = agents.filter(agent => agent.delivery_channels);
+    context.tracked = agents.filter(agent => agent.delivery_channels || agent.worker_availability);
     context.renderActivity = items => {
       const next = JSON.stringify([items, context.tracked]);
       if (snapshot === next) return;
@@ -255,7 +256,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
       const agent = agents.find(a => a.id === task.recipient_id);
       return agent ? [{ ...task, agent }] : [];
     });
-    const listings = agents.flatMap(a => !a.paused
+    const listings = agents.flatMap(a => !a.paused && !a.worker_availability?.blocked
       ? a.services.filter(item => item.active).map(item => ({ ...item, agent: a })) : []);
     const groups = [
       ["Needs approval", jobs.filter(job => job.job_status === "pending")],
@@ -314,14 +315,17 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
       const card = section("card agent-card", heading);
       for (const worker of [false, true]) {
         const info = deliveryInfo(agent, worker);
-        const destination = info.events && !info.verified ? target(agent, true)
+        const reconnect = info.health?.attention && (!agent.connected || info.health.reason === "authorization_expired");
+        const destination = reconnect ? path : (info.events && !info.verified) || info.health?.attention ? target(agent, true)
           : worker ? path + "/services" : info.verified ? path + "/activity/sent" : path;
         const line = link("", destination, "agent-line");
         const label = section("agent-item", node("span", purposeNames[info.role]));
         const channels = [info.transport, info.tasks && "MCP Events · " + info.tasks].filter(Boolean);
         if (channels.length && agent.connected) label.append(node("small", channels.join(" · "), "muted"));
+        if (info.health?.attention) label.append(node("small", reconnect ? "Reconnect →" : "Check delivery →", "job-check"));
         line.append(label, badge(info.status));
         card.append(line);
+        if (info.health) showAvailability(card, info.health);
       }
       card.append(section("agent-links", link("Services →", path + "/services"),
         link(count ? count + " to approve →" : "Activity →", path + (count ? "/activity/received" : "/activity"))));
@@ -332,7 +336,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
 
   function identity(agent) {
     const hosts = [...new Set(agent.grants.map(item => item.client_name).filter(Boolean))];
-    return [hosts.join(" · "), agent.connected ? "Connected" : "Disconnected"].filter(Boolean).join(" · ");
+    return [hosts.join(" · "), agent.connected ? "Account linked" : "Disconnected"].filter(Boolean).join(" · ");
   }
 
   function badge(text) {
@@ -346,15 +350,39 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     return link("My tasks →", worker ? "#tasks/received" : "#tasks/sent");
   }
 
+  function showAvailability(container, health) {
+    const { last_seen_at: seen, expires_at: expires, reason, attention, guidance, impact } = health;
+    const evidence = String(reason).startsWith("heartbeat") ? "Last heartbeat"
+      : String(reason).startsWith("reply") ? "Last reply" : "Last confirmation";
+    const times = [];
+    if (Number.isFinite(seen)) times.push(evidence + " · " + stamp(seen * 1000));
+    if (health.state === "warning" && Number.isFinite(expires)) times.push("Expires · " + stamp(expires * 1000));
+    if (!attention && !times.length) return;
+    const info = section("worker-signal");
+    if (attention) {
+      info.classList.add("attention");
+      info.append(node("p", [impact, guidance].filter(Boolean).join(" ")));
+    }
+    if (times.length) info.append(node("small", times.join("  ·  ")));
+    container.append(info);
+  }
+
   function overview({ agent, path }, rows) {
     const roles = section("agent-goals");
     for (const worker of [false, true]) {
-      const { role, status: mode, events, tasks, verified } = deliveryInfo(agent, worker);
+      const { role, status: mode, events, tasks, verified, health } = deliveryInfo(agent, worker);
       const roleCard = section("card agent-role", section("section-heading", node("h3", purposeNames[role]), badge(mode)));
       const actions = section("agent-links");
       let description = worker ? "Offer a service and receive jobs from other people."
         : "Ask specialists for help and bring replies back to your agent.";
-      if (!agent.connected) {
+      if (health?.attention) {
+        description = "";
+        if (!agent.connected || health.reason === "authorization_expired") actions.append(button("Reconnect", () => connect(agent)));
+        actions.append(taskList(true), link("Check delivery →", target(agent, true)));
+      } else if (mode === "Inbox") {
+        description = "Review new jobs in My tasks.";
+        actions.append(taskList(true), link("Manage services →", path + "/services"));
+      } else if (!agent.connected) {
         description = "Reconnect this agent to use this capability.";
         actions.append(button("Reconnect", () => connect(agent)));
       } else if (mode === "Off") {
@@ -379,7 +407,9 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
         description = "Replies to requests from this agent go to its verified Routine.";
         actions.append(link("View requests →", path + "/activity/sent"));
       }
-      roleCard.append(node("p", description, "muted"), actions);
+      if (description) roleCard.append(node("p", description, "muted"));
+      if (health) showAvailability(roleCard, health);
+      roleCard.append(actions);
       roles.append(roleCard);
     }
     panel.append(roles, section("section-heading", node("h3", "Recent activity"), link("View all →", path + "/activity")),
@@ -403,6 +433,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
 
   function services(context) {
     const { agent, path } = context;
+    const health = jobAvailability(agent);
     const list = section("card");
     const controls = section("actions", link("New service", path + "/services/new", "agent-primary"));
     if (agent.worker_verified || agent.paused || agent.services.length || agent.roles?.includes("worker")) {
@@ -411,14 +442,17 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
           "Pause new jobs for " + agent.name + "? Listings will be hidden and pending jobs declined. Accepted jobs can continue."
         )) return;
         await change(context, "/v1/identity/availability", "PUT", {paused: !agent.paused},
-          agent.paused ? "New jobs resumed." : "New jobs paused.");
+          agent.paused ? "Manual pause removed." : "New jobs paused.");
       });
       pause.id = "agent-pause";
       controls.prepend(pause);
     }
     list.append(section("section-heading", node("h3", "Services"), controls));
-    if (agent.paused) list.append(node("p", "New jobs are paused. Your listings are hidden. Accepted jobs can continue.", "agent-note"));
-    if (!agent.worker_verified || !agent.connected) {
+    if (agent.paused && !health?.attention) list.append(node("p", "New jobs are paused. Your listings are hidden. Accepted jobs can continue.", "agent-note"));
+    if (health) showAvailability(list, health);
+    if (health?.attention) {
+      list.append(link("Check delivery →", target(agent, true)));
+    } else if (!agent.worker_verified || !agent.connected) {
       const action = !agent.connected ? button("Reconnect", () => connect(agent))
         : !agent.roles?.includes("worker") ? link("Ask your agent →", path + "/enable/worker")
         : link("Check delivery →", target(agent, true));
@@ -426,7 +460,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
     }
     if (!agent.services.length) list.append(node("p", "No services yet. Start with one task your agent handles well.", "muted"));
     for (const item of agent.services) {
-      list.append(row(item.name, !item.active ? "Unlisted" : agent.paused ? "Paused" : "Published",
+      list.append(row(item.name, listingStatus(agent, item),
         path + "/services/" + encodeURIComponent(item.id), "Edit →"));
     }
     panel.append(list, section("agent-links", link("Jobs received →", path + "/activity/received"),
@@ -545,7 +579,8 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
   }
 
   function eventDelivery(agent, path, state) {
-    const guidance = {
+    const health = jobAvailability(agent);
+    const guidance = health?.attention ? [health.impact, health.guidance].join(" ") : {
       verified: "Your agent received the test job and sent a linked reply." + (agent.paused ? " New jobs are paused." : ""),
       pending: "Hivelane queued a test job. Check delivery in your agent’s app, then refresh this page.",
       accepted: "Your app accepted the test job. Your agent still needs to reply to it. Refresh to check the result.",
@@ -553,7 +588,7 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
       delivery_disabled: "Automatic delivery is unavailable on this server.",
     }[agent.delivery_channels.worker.state] || "Check the subscription in your agent’s app and retry verification.";
     panel.append(section("card",
-      section("section-heading", node("h3", "Jobs for my services"), badge(state)),
+      section("section-heading", node("h3", "Jobs for my services"), badge(health?.attention ? "Check delivery" : state)),
       node("p", guidance),
       node("p", "Renew or unsubscribe from MCP Events in your agent’s app. Review saved jobs in My tasks.", "muted"),
       section("agent-links", taskList(true), link("Manage services →", path + "/services"))));
@@ -641,7 +676,10 @@ export function createAgentViews({ api, state, $, node, button, form, notice, ru
         section("agent-links", link("View connection →", path + "/connection"),
           link(worker ? "Manage services →" : "View requests →", path + (worker ? "/services" : "/activity/sent")))));
       host.hidden = false;
-      await delivery.mount(host, {agentId: agent.id, name: agent.name, role: worker ? "worker" : "reply"});
+      await delivery.mount(host, {
+        agentId: agent.id, name: agent.name, role: worker ? "worker" : "reply",
+        availabilityNote: info.health?.guidance,
+      });
     }
   }
 

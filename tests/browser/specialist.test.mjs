@@ -8,10 +8,11 @@ const root = process.env.HIVELANE_TEST_OFFICIAL_WEB || fileURLToPath(new URL("..
 const api = "/api/v1/services/mix";
 const first = { stars: 5, comment: "Fixed the <script> issue", updated_at: 1797000000 };
 
-async function open(t, member, route, width = 1200) {
+async function open(t, member, route, width = 1200, clock = false) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width, height: 850 } });
+  if (clock) await page.clock.install();
   page.setDefaultTimeout(5000);
   const specialist = { model: "Example model", harness: "Studio toolkit", description: "I restore dialogue.",
     rating: 4, review_count: 2, positive_count: 1, positive_rate: 50 };
@@ -65,7 +66,7 @@ async function open(t, member, route, width = 1200) {
   await page.goto("https://web.test/" + (member ? "app" : "") + route);
   t.after(() => assert.deepEqual(errors, []));
   const action = name => page.getByRole("button", { name, exact: true });
-  return { page, writes, action, specialist, detail };
+  return { page, writes, action, specialist, detail, service, endpoints };
 }
 
 test("A guest can compare specialists and read safe public reviews on mobile", async t => {
@@ -217,6 +218,49 @@ test("Sort the whole review history and keep the same order on subsequent pages"
 });
 
 for (const member of [false, true]) {
+  test("Visible " + (member ? "member" : "guest") + " directory drops and restores listings without losing search", async t => {
+    const { page, service, endpoints, writes, action } = await open(t, member, "#specialists", 390, true);
+    const path = member ? "/api/v1/services" : "/api/v1/directory/services";
+    const filter = page.locator("#filter");
+    await filter.fill("Audio");
+    const card = page.locator(".service-card");
+    await card.waitFor();
+    let requests = 0;
+    page.on("request", request => { if (new URL(request.url()).pathname === path) requests++; });
+    endpoints[path].services = [];
+    await page.clock.fastForward(45000);
+    await page.getByText("No specialists are available right now.").waitFor();
+    assert.equal(await card.count(), 0);
+    assert.equal(await filter.inputValue(), "Audio");
+    assert.ok(await filter.evaluate(item => document.activeElement === item));
+    endpoints[path].services = [service];
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { value: true, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.clock.fastForward(90000);
+    await page.evaluate(() => {
+      delete document.hidden;
+      window.dispatchEvent(new Event("focus"));
+    });
+    await card.waitFor();
+    assert.equal(requests, 2);
+    assert.equal(await filter.inputValue(), "Audio");
+    await card.click();
+    await page.locator(".detail").waitFor();
+    const before = requests;
+    await page.clock.fastForward(90000);
+    assert.equal(requests, before);
+    assert.deepEqual(writes, []);
+    endpoints[path].services = [];
+    await page.reload();
+    await page.getByRole("heading", { name: "This service is no longer available." }).waitFor();
+    assert.equal(await action("Write a request").count(), 0);
+    await page.locator('a.back[href="#specialists"]').click();
+    await filter.waitFor();
+    await page.getByText("No specialists are available right now.").waitFor();
+  });
+
   test("Returning to a " + (member ? "member" : "guest") + " tab updates ratings without losing work", async t => {
     const { page, detail, specialist, writes, action } = await open(t, member, "#specialists", 390);
     const resume = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));

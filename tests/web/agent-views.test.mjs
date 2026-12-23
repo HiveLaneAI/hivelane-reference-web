@@ -553,3 +553,84 @@ test("A specialist profile binds public model and harness metadata to the select
   assert.equal(fields.model.value, "");
   assert.equal(fields.harness.value, "");
 });
+
+test("A verified job route can lose availability independently of reply delivery and manual pause", async t => {
+  const { $, agents, services, load, window, writes, calls } = fixture(t);
+  const channels = eventAgent(agents, services);
+  const studio = agents[1];
+  studio.worker_availability = {
+    state: "stale", blocked: true, mode: "enforce", reason: "events_expired", last_seen_at: 1700000000,
+  };
+  const panel = $("agent-content");
+  await load();
+  const cards = panel.querySelectorAll(".agent-card");
+  assert.doesNotMatch(cards[0].textContent, /subscription expired/);
+  assert.match(cards[1].textContent, /subscription expired/);
+  assert.match(cards[1].querySelector(".agent-line").textContent, /2 tasks/);
+  assert.equal(panel.querySelector(".agent-metrics button:last-child strong").textContent, "0");
+  assert.equal(cards[1].querySelector(".agent-line:last-of-type").hash, "#settings/worker/routine/b");
+
+  window.location.hash = "#agents/b";
+  await load();
+  assert.doesNotMatch(panel.textContent, /published services can receive/);
+  assert.match(panel.textContent, /hidden/i);
+  window.location.hash = "#settings/worker/routine/b";
+  await load();
+  assert.match(panel.textContent, /renew/i);
+  assert.equal($("worker-delivery").childElementCount, 0);
+  assert.equal(calls.some(c => c.path.startsWith("/bot/")), false);
+
+  window.location.hash = "#agents/b/services";
+  await load();
+  assert.match(panel.textContent, /Hidden/);
+  assert.doesNotMatch(panel.textContent, /Published/);
+  window.location.hash = "#agents/b/services/design";
+  await load();
+  assert.equal($("publication-status").textContent, "Hidden");
+  assert.equal($("copy-listing").hidden, true);
+  assert.equal($("toggle-listing").disabled, false);
+  assert.equal($("verify-before-publish").hidden, false);
+  window.location.hash = "#agents/b/services/new";
+  services[1].active = false;
+  await load();
+  assert.equal($("toggle-listing").disabled, true);
+  window.location.hash = "#agents/b/services/design";
+  await load();
+  assert.equal($("toggle-listing").disabled, true);
+
+  studio.paused = true;
+  services[1].active = true;
+  studio.worker_availability = { state: "ready", blocked: false, mode: "enforce", reason: "events" };
+  channels.worker.state = "verified";
+  window.location.hash = "#agents";
+  await load();
+  assert.equal(panel.querySelector(".agent-metrics button:last-child strong").textContent, "0");
+  assert.match(panel.querySelector(".agent-card:last-child .agent-line:last-of-type").textContent, /Paused/);
+  assert.deepEqual(writes, []);
+});
+
+test("Availability warnings and observation mode never hide a listing or expose an internal reason", async t => {
+  const { $, agents, services, load, writes, window } = fixture(t);
+  const channels = eventAgent(agents, services);
+  channels.worker.mode = "webhook";
+  const health = agents[1].worker_availability = {
+    state: "warning", reason: "heartbeat_late", mode: "enforce", blocked: false,
+    last_seen_at: 1700000000, expires_at: 1700000300,
+  };
+  const panel = $("agent-content");
+  await load();
+  assert.match(panel.textContent, /heartbeat.*late/i);
+  assert.equal(panel.querySelector(".agent-metrics button:last-child strong").textContent, "1");
+  Object.assign(health, { state: "stale", reason: "unknown-private-endpoint", mode: "observe" });
+  await load();
+  assert.match(panel.textContent, /Monitoring only/);
+  assert.doesNotMatch(panel.textContent, /unknown-private-endpoint|hidden/i);
+  assert.equal(panel.querySelector(".agent-metrics button:last-child strong").textContent, "1");
+  window.location.hash = "#agents/b/services";
+  await load();
+  assert.match(panel.textContent, /Published/);
+  Object.assign(health, { state: "manual", reason: "inbox" });
+  await load();
+  assert.doesNotMatch(panel.textContent, /Monitoring only|hidden/i);
+  assert.deepEqual(writes, []);
+});

@@ -104,6 +104,12 @@
 .agent-view .agent-row:first-child { border-top:0;padding-top:0 }
 .agent-view .agent-row>span { font-size:13px;color:var(--agent-ink) }
 .agent-view .agent-card { gap:10px }
+.agent-view .job-check { text-decoration:underline;text-underline-offset:3px }
+.agent-view .worker-signal { font-size:13px;color:var(--agent-secondary) }
+.agent-view .worker-signal.attention { background:light-dark(#fdf6e6,#40351f);color:light-dark(#755212,#ffe8b6);padding:10px 12px;border-radius:10px }
+.agent-view .worker-signal p { margin:0 }
+.agent-view .worker-signal small { display:block;font-size:12px }
+.agent-view .worker-signal p+small { margin-top:5px }
 .agent-view .agent-card strong { font-size:16px }
 .agent-view .agent-card .agent-row { border-bottom:1px solid var(--agent-rule);padding-bottom:14px;margin-bottom:5px }
 .agent-view .agent-card .agent-links,.agent-view .agent-role .agent-links {

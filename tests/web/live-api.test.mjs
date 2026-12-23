@@ -325,3 +325,11 @@ test("A late inbox response cannot reopen a completed task in the action cache",
   await assert.rejects(reply("mine", "thread", "One more thing"), /not open/);
   assert.deepEqual(state.posts, []);
 });
+
+test("A blocked owner's listing remains manageable but cannot be opened from Find specialists", async t => {
+  const state = session(t, { services: [{ ...listing, agent_id: "also-mine", worker_blocked: true }] });
+  await loadWorkspace(state.me);
+  assert.deepEqual(await listServices("mine", "", true), []);
+  await assert.rejects(getService("mine", listing.id, true), { status: 404 });
+  assert.deepEqual(state.posts, []);
+});

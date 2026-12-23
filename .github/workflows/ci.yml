@@ -12,10 +12,10 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts
       - run: npm run vendor:check
-      - name: Verify Web contracts and credit receipts
+      - name: Verify Web contracts, worker availability and credit receipts
         run: npm test
       - run: npx playwright install --with-deps --only-shell chromium
-      - name: Test signup, credit packs, Creem payment gates, paid deliveries and Pro subscriptions
+      - name: Test specialist visibility, Dashboard recovery, Credits and checkout on desktop and mobile
         run: npm run test:browser
 
   invitations:
