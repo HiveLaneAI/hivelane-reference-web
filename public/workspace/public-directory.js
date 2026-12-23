@@ -1,6 +1,6 @@
 import { publicServices } from "./directory-api.js";
 import {
-  el, link, status, title, icon, button, directoryView, listingView, requestForm, saveDraft, unavailableService,
+  el, link, status, title, icon, button, directoryView, listingView, requestForm, saveDraft, unavailableService, guardSkill,
 } from "./directory.js";
 
 let query = "";
@@ -8,6 +8,7 @@ const back = () => link("#specialists", "back", icon("back"), "Find specialists"
 
 function detail(service) {
   const area = el("section", "page detail");
+  if (service.hosted) guardSkill(area, service);
   let draft = "";
   function listing() {
     listingView(area, service, back(), button("Write a request", "primary", compose));

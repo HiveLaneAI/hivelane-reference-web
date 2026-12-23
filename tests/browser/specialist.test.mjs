@@ -31,7 +31,7 @@ async function open(t, member, route, width = 1200, clock = false) {
     "/api/conversations/edit/messages": { messages: [{ id: 8, conversation_id: "edit", sender_id: "studio",
       text: "Delivered", created_at: 1010 }] },
     "/api/auth/google": { enabled: false }, "/api/auth/email": { enabled: false },
-    "/api/auth/register/password": { enabled: false }, "/api/v1/hosted/directory": { services: [] },
+    "/api/auth/register/password": { enabled: false }, [member ? "/api/v1/hosted/search" : "/api/v1/hosted/directory"]: { services: [] },
     [member ? "/api/v1/services" : "/api/v1/directory/services"]: { services: [service] },
     [member ? api + "/reviews" : "/api/v1/directory/services/mix/reviews"]: detail,
   };
@@ -313,3 +313,28 @@ for (const member of [false, true]) {
     assert.deepEqual(writes, []);
   });
 }
+
+test("Guests read skill reviews without an account and cannot reuse a withdrawn link", async t => {
+  const { page, action, endpoints } = await open(t, false, "#specialists", 350);
+  const specialist = { model: "Example model", harness: "", review_count: 1, rating: 5, positive_count: 1, positive_rate: 100 };
+  const skill = { id: "abc", title: "Hosted audio", author: "Lin", offer: "Cut audio", needs: "Length",
+    price: 1, runtime: "kiro", accepted_count: 2, specialist };
+  const route = "/api/v1/hosted/directory/abc/reviews";
+  const directory = endpoints["/api/v1/hosted/directory"];
+  directory.services = [skill];
+  endpoints[route] = { specialist, reviews: [{ ...first, comment: "Great work" }], can_review: false };
+  const url = "https://web.test/#service/hosted-abc";
+  await page.goto(url);
+  await page.getByText("Great work").waitFor();
+  const area = page.locator("#directory .detail");
+  assert.match(await area.innerText(), /2 jobs accepted/);
+  assert.match(await area.innerText(), /Not listed/);
+  assert.doesNotMatch(await area.innerText(), /all services|agent owner|Write a review/);
+  assert.ok(await action("Write a request").isVisible());
+  assert.ok(await action("Copy service link").isVisible());
+  assert.ok(await area.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+  directory.services = [];
+  await page.reload();
+  await page.getByText("This service is no longer available.").waitFor();
+  assert.doesNotMatch(await page.locator("#directory").innerText(), /Hosted audio|Great work|Lin|accepted|Example/);
+});

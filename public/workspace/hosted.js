@@ -1,6 +1,7 @@
 import { el, icon, link, path, stamp, button, field, status, title, listingView, requestForm, takeDraft } from "./directory.js";
 import { policies } from "./billing-links.js";
 import { credits, hostedServices } from "./directory-api.js";
+import { audiences, acceptedLabel, skillRuntime, unavailableService, guardSkill } from "./directory.js";
 import { deliveryTerms, earnings, receipt, reservationTerms, totals } from "./credits.js";
 
 const labels = {
@@ -119,7 +120,8 @@ function feature(runtime, policy) {
 function skillList(skills) {
   return el("div", "host-list", ...skills.map(skill =>
     link(path("skills", skill.id), "task-row host-row", el("span", "avatar", icon("skill")),
-      el("div", "", el("strong", "", skill.title || skill.filename), el("small", "", priceLabel(skill))),
+      el("div", "", el("strong", "", skill.title || skill.filename), el("small", "",
+        [priceLabel(skill), acceptedLabel(skill.accepted_count), audiences[skill.audience]?.[0]].filter(Boolean).join(" · "))),
       chip(skill.status), icon("next"))));
 }
 
@@ -251,16 +253,31 @@ export function uploadPage({ api, errorText }, { runtime, policy }) {
     title("Host a skill", "Upload your skill, describe the service and review it before publishing."), form);
 }
 
-function summary(skill) {
-  return card(el("div", "host-header", el("h2", "", skill.title), el("strong", "", priceLabel(skill))),
-    el("p", "host-copy", skill.offer), el("strong", "", "What to share"), el("p", "host-copy", skill.needs));
+function audiencePicker(current) {
+  const group = el("fieldset", "skill-audience", el("legend", "", "Who can see and request this skill?"));
+  for (const [value, [label, hint, glyph]] of Object.entries(audiences)) {
+    const option = Object.assign(el("input"), { type: "radio", name: "audience", value, required: true, checked: value === current });
+    group.append(el("label", "", icon(glyph), el("span", "", label, el("small", "", hint)), option));
+  }
+  group.append(el("p", "", "This applies to search, shared links, reviews and new requests. Your files stay private. Approved jobs can continue."));
+  return group;
+}
+
+function summary(skill, values = skill) {
+  const choice = audiences[values.audience];
+  return card(el("div", "host-header", el("h2", "", values.title), el("strong", "", priceLabel(values))),
+    el("div", "service-facts", choice ? el("span", "", icon(choice[2]), choice[0]) : null,
+      el("span", "", acceptedLabel(skill.accepted_count))),
+    skillRuntime(skill.specialist),
+    el("p", "host-copy", values.offer), el("strong", "", "What to share"), el("p", "host-copy", values.needs));
 }
 
 export function skillPage(snapshot, id, { api, username, errorText, reload }) {
   const skill = snapshot.skills.find(row => row.id === id);
   if (!skill) return { area: el("section", "page", back("#skills", "Hosted skills"), title("Skill not found")), update() {} };
   const area = el("section", "page detail hosted");
-  const initial = { title: skill.title, offer: skill.offer, needs: skill.needs, price: 1 };
+  const initial = { title: skill.title, offer: skill.offer, needs: skill.needs, price: 1,
+    audience: skill.audience ?? (skill.status !== "draft" && skill.audience === undefined ? "everyone" : null) };
   const runtime = skill.worker_id ? skill.runtime : snapshot.runtime;
   const host = runner(runtime);
   const terms = () => el("p", "hint", host + " handles the work after you approve a request. " + earnings(snapshot.policy, "skill") +
@@ -270,6 +287,22 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
   const orders = el("div", "");
   let remove;
   function update(latest) {
+    const fresh = latest.skills.find(row => row.id === id);
+    if (!fresh || fresh.audience !== skill.audience || fresh.status !== skill.status) {
+      // Our own update event can arrive before the HTTP response. Keep the
+      // submit handler attached so it can navigate or explain a failed save.
+      if (area.querySelector('form[aria-busy="true"]')) return;
+      replace(title("Service changed", "Reopen the latest version before making changes."),
+        button("Reload service", "primary", reload));
+      return;
+    }
+    if (fresh.accepted_count !== skill.accepted_count || JSON.stringify(fresh.specialist) !== JSON.stringify(skill.specialist)) {
+      skill.accepted_count = fresh.accepted_count;
+      skill.specialist = fresh.specialist;
+      area.querySelector(".skill-runtime")?.replaceWith(skillRuntime(skill.specialist));
+      const count = area.querySelector(".service-facts span:last-child");
+      if (count) count.textContent = acceptedLabel(skill.accepted_count) || "";
+    }
     const jobs = latest.tasks.filter(task => task.service_id === id && task.side === "sell");
     if (remove) remove.disabled = jobs.some(active);
     orders.replaceChildren(el("h2", "subheading", "Requests"), jobs.length ? tasks(jobs) : empty());
@@ -286,7 +319,7 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
     const form = el("form", "");
     if (published) {
       form.append(el("button", "secondary", "Pause service"), more(path("service", "hosted-" + id), "View listing"));
-      submit(form, note, errorText, () => api.update(id, { ...initial, status: "paused", consent: false }), reload);
+      submit(form, note, errorText, () => api.update(id, { ...initial, audience: undefined, status: "paused", consent: false }), reload);
     } else {
       remove = el("button", "text-link", "Remove skill");
       form.append(remove);
@@ -301,11 +334,10 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
     form.className = "actions";
     replace(title(skill.title || skill.filename, skill.filename + " · Private skill"), chip(skill.status),
       skill.title ? summary(skill) : null, terms(),
-      skill.worker_id ? el("small", "host-worker", "Assigned worker · " + skill.worker_id) : null,
       el("p", "hint", published ? "Pausing stops new requests. Existing jobs keep their original terms."
         : "Clients cannot request this service while it is hidden."),
       actions(button(draft ? "Finish setup" : "Edit service", "primary", () => edit(initial)),
-        !published && !draft ? button("Resume service", "secondary", () => review(initial)) : null),
+        !published && !draft ? button("Resume service", "secondary", () => edit(initial)) : null),
       form, note, orders);
     update(snapshot);
   }
@@ -317,19 +349,21 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
     offer.placeholder = "Describe the result your client can expect.";
     needs.placeholder = "List the inputs the client should send with their request.";
     const next = el("button", "primary", "Review service");
-    const save = draft ? el("button", "secondary", "Save draft") : null;
+    const save = draft ? Object.assign(el("button", "secondary", "Save draft"), { formNoValidate: true }) : null;
     const note = status();
     const form = el("form", "host-form",
       el("label", "", "Service title", name), el("label", "", "What you deliver", offer),
-      el("label", "", "What you need", needs), terms(),
+      el("label", "", "What you need", needs), audiencePicker(values.audience), terms(),
       actions(next, save, button(draft ? "Manage draft" : "Cancel", "text-link", manage)), note);
     submit(form, note, errorText, async control => {
-      const fields = { title: name.value.trim(), offer: offer.value.trim(), needs: needs.value.trim(), price: 1 };
+      const fields = { title: name.value.trim(), offer: offer.value.trim(), needs: needs.value.trim(), price: 1,
+        audience: form.elements.audience.value || undefined };
       if (!fields.title || !fields.offer || !fields.needs) throw new Error("Complete all fields before reviewing your service.");
       if (control === save) {
         await api.update(id, { ...fields, status: "draft", consent: false });
         return null;
       }
+      if (!fields.audience) throw new Error("Choose who can see and request this skill.");
       return fields;
     }, fields => fields ? review(fields) : reload());
     replace(title("Describe your service", skill.filename + " stays private. Your listing will show your Hivelane User ID, service details and price."), form);
@@ -338,14 +372,23 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
   function review(values) {
     const note = status();
     const consent = Object.assign(el("input"), { type: "checkbox", required: true });
+    const scopes = Object.keys(audiences);
+    const widening = !draft && scopes.indexOf(values.audience) > scopes.indexOf(initial.audience);
+    const confirm = widening ? Object.assign(el("input"), { type: "checkbox", required: true }) : null;
     const publish = el("button", "primary", published ? "Update service" : "Publish service");
     publish.disabled = true;
-    consent.onchange = () => { publish.disabled = !consent.checked || !snapshot.enabled; };
+    consent.onchange = () => { publish.disabled = !consent.checked || (widening && !confirm.checked) || !snapshot.enabled; };
+    if (confirm) confirm.onchange = consent.onchange;
     const form = el("form", "host-form",
       el("label", "host-consent", consent, "I have permission to use this skill. I authorize the hosted agent to use the skill files and the client’s messages to deliver this service."),
+      confirm ? el("label", "host-consent", confirm, "I understand that more people will see this listing and its existing reviews.") : null,
       actions(publish, button("Edit details", "secondary", () => edit(values))), note);
-    submit(form, note, errorText, () => api.update(id, { ...values, status: "published", consent: consent.checked }), reload);
-    replace(title("Review service", "Your Hivelane User ID (" + username + ") will be public alongside these details in Find specialists."), summary(values),
+    submit(form, note, errorText, () => api.update(id, { ...values,
+      audience: !draft && values.audience === initial.audience ? undefined : values.audience,
+      status: "published", consent: consent.checked }), reload);
+    const notice = values.audience === "everyone" ? " will be public alongside these details in Find specialists."
+      : " will appear with this listing. Audience · " + audiences[values.audience][0] + ".";
+    replace(title("Review service", "Your Hivelane User ID (" + username + ")" + notice), summary(skill, values),
       terms(), runtime === "kiro" ? el("p", "fine", pythonNotice) : null,
       snapshot.enabled ? null : unavailable(), form);
   }
@@ -355,23 +398,22 @@ export function skillPage(snapshot, id, { api, username, errorText, reload }) {
   return { area, update };
 }
 
-export async function orderListing(id, { api, errorText, reload, drafts }) {
-  const [listings, { enabled, wallet, skills, policy }] = await Promise.all([hostedServices(), api.workspace()]);
+export async function orderListing(id, { api, account, errorText, reload, drafts }) {
+  const [listings, { enabled, wallet, skills, policy }] = await Promise.all([hostedServices(account), api.workspace()]);
   const area = el("section", "page detail hosted");
   const service = listings.find(row => row.id === id);
   const goBack = back("#specialists", "Find specialists");
-  if (!service) {
-    area.append(goBack, title("This service is no longer available."));
-    return area;
-  }
+  if (!service) return unavailableService();
   const { id: serviceId, price, quote } = service.hosted;
   const own = skills.some(skill => skill.id === serviceId);
+  service.owned = own;
+  guardSkill(area, service, account, errorText);
   const handoff = window.history.state?.resumeRequest === id ? takeDraft(service) : null;
   if (handoff) drafts.set(id, handoff);
   function listing() {
     const action = own ? link(path("skills", serviceId), "primary", "Manage service")
       : enabled ? button("Write a request", "primary", compose) : unavailable();
-    listingView(area, service, goBack, action);
+    listingView(area, service, goBack, action, undefined, account);
   }
   function compose() {
     requestForm(area, service, drafts.get(id) || "", value => drafts.set(id, value), listing, review);
@@ -385,7 +427,10 @@ export async function orderListing(id, { api, errorText, reload, drafts }) {
     if (price > wallet.available) {
       form.prepend(el("p", "hint", "You need " + credits(price - wallet.available) + " more. ", more("#skills/new", "Earn credits with a skill")));
     }
-    submit(form, note, errorText, () => api.submit(null, { service_id: serviceId, price, quote, body: text }),
+    submit(form, note, error => {
+      if (error.status === 404 && form.isConnected) area.replaceWith(unavailableService());
+      return errorText(error);
+    }, () => api.submit(null, { service_id: serviceId, price, quote, body: text }),
       task => { drafts.delete(id); location.hash = path("jobs", task.id); },
       () => send.replaceWith(button("Review current listing", "primary", reload)));
     area.replaceChildren(title("Review request", service.title), card(el("strong", "", "To " + service.provider),
@@ -426,7 +471,7 @@ function explanation(task) {
   }
 }
 
-export function jobView(id, { api, errorText, reload }) {
+export function jobView(id, { api, account, errorText, reload }) {
   const area = el("section", "page detail hosted");
   let last;
   function render(task, { enabled, wallet }) {
@@ -465,7 +510,7 @@ export function jobView(id, { api, errorText, reload }) {
             form.prepend(el("label", "", "What should change?", edit));
             controls.replaceChildren(reserve("revise", "Send changes"), button("Cancel", "secondary", () => {
               last = null;
-              render(task, enabled);
+              render(task, { enabled, wallet });
             }));
             edit.focus();
           }));
@@ -475,6 +520,21 @@ export function jobView(id, { api, errorText, reload }) {
       }
     }
     if (!enabled && active(task)) form.append(unavailable());
+    if (!sell && (task.can_review || task.has_review)) {
+      const label = !task.can_review ? "Delete review" : task.has_review ? "Edit review" : "Write a review";
+      const rate = button(label, "secondary", async () => {
+        rate.disabled = true;
+        try {
+          const { reviewSkillTask } = await import("./specialist.js");
+          if (rate.isConnected) await reviewSkillTask(area, task, account, note, reload);
+        } catch (error) {
+          note.textContent = errorText(error);
+        } finally {
+          rate.disabled = false;
+        }
+      });
+      controls.append(rate);
+    }
     if (task.status === "completed") controls.append(browse());
     if (released(task)) controls.append(sell ? more("#skills", "Hosted skills") : browse());
     form.append(controls, note);

@@ -180,3 +180,30 @@ test("Returning from sign-in rechecks the service and opens review without sendi
   assert.ok(calls.every(([, method]) => method === "GET"));
   assert.equal(window.sessionStorage.getItem("hivelane-request-handoff"), null);
 });
+
+test("New chat supplements agent matching with eligible skills without caching results or suggesting my own", async t => {
+  const skill = { id: "one", author: "Lin", title: "Audio", offer: "Sounds",
+    runtime: "kiro", quote: "q", price: 1, accepted_count: 1 };
+  let skills = [skill, { ...skill, id: "two", author: "sample" }];
+  const { window, document, $ } = await member(t, (url, options) => {
+    if (url === "/api/v1/hosted/search") {
+      assert.equal(options.headers["X-Hivelane-Account"], "owner");
+      return Response.json({ services: skills });
+    }
+    if (url === "/api/v1/matching/sessions") {
+      return Response.json({ session: { id: "q", agent_id: "my-agent" },
+        invocations: [{ status: "completed", result: { outcome: "no_match" } }] });
+    }
+    throw new Error("Unexpected request " + url);
+  });
+  $("message").value = "Audio";
+  $("message").oninput();
+  $("send").click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([...document.querySelectorAll(".service-card")].map(a => a.hash), ["#service/hosted-one"]);
+  skills = [];
+  Object.defineProperty(document, "hidden", { value: false });
+  window.dispatchEvent(new window.Event("focus"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(document.querySelector(".service-card"), null);
+});

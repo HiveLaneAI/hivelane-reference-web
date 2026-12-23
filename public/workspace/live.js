@@ -1,6 +1,6 @@
 // Signed-in workspace. Only explicit requests and replies can start or advance a conversation.
 import { hostedSession } from "./hosted-api.js";
-import { hostedServices } from "./directory-api.js";
+import { hostedServices, matches } from "./directory-api.js";
 import { deliveryTerms, reservationTerms, totals } from "./credits.js";
 import { isWorkspaceRoute, workspaceReturn } from "../workspace-route.js";
 import { introduce } from "./introduction.js";
@@ -13,7 +13,7 @@ import {
 } from "./live-api.js";
 import {
   el, icon, link, button, field, status, title, image, path, stamp, grid,
-  directoryView, listingView, requestForm, takeDraft, unavailableService,
+  directoryView, listingView, requestForm, takeDraft, unavailableService, refreshOnReturn,
 } from "./directory.js";
 
 const browse = () => link("#specialists", "text-link", "Browse specialists", icon("open"));
@@ -236,10 +236,32 @@ export async function mountLive(me, controls) {
     send.disabled = !prompt.value.trim();
     function suggest() {
       displayHome(false);
-      const heading = match.services.length ? "Suggested services" : "No matching services";
+      // Matching sessions only cover connected agents. Search the member’s visible
+      // skills separately, without storing those results in a previous match.
+      const current = match;
+      let revision = 0;
+      async function refresh() {
+        if (current !== match || !results.isConnected) return;
+        const turn = ++revision;
+        let skills = [];
+        try {
+          const visible = await hostedServices(me.account_id);
+          skills = visible.filter(item => item.provider !== me.username && matches(item, current.query));
+        } catch (error) {
+          if (current !== match || !results.isConnected || turn !== revision) return;
+          if (error.status === 401 || error.code === "AGENT_CHANGED") return changed();
+        }
+        if (current !== match || !results.isConnected || turn !== revision) return;
+        render([...match.services, ...skills]);
+      }
+      refreshOnReturn(results, refresh);
+      refresh();
+    }
+    function render(services) {
+      const heading = services.length ? "Suggested services" : "No matching services";
       results.replaceChildren(el("h2", "subheading", heading),
-        grid(match.services, "Try a different description or browse all specialists."));
-      note.textContent = match.services.length ? "Review a service before sending your request." : "";
+        grid(services, "Try a different description or browse all specialists."));
+      note.textContent = services.length ? "Review a service before sending your request." : "";
       if (match.recovery) {
         const { provider, text, retained } = match.recovery;
         note.textContent = retained
@@ -283,8 +305,8 @@ export async function mountLive(me, controls) {
   }
 
   async function directory() {
-    const reload = async () => (await Promise.all([listServices(agentId, "", true), hostedServices()])).flat();
-    return directoryView(await reload(), directoryQuery, query => { directoryQuery = query; }, reload);
+    const reload = async () => (await Promise.all([listServices(agentId, "", true), hostedServices(me.account_id)])).flat();
+    return directoryView(await reload(), directoryQuery, query => { directoryQuery = query; }, reload, errorText);
   }
 
   async function detail(id) {
@@ -779,7 +801,7 @@ export async function mountLive(me, controls) {
       else item.removeAttribute("aria-current");
     }
     view.replaceChildren(status("Loading…"));
-    const hooks = { api: hosted, username: me.username, errorText, drafts, reload: () => current === version && route() };
+    const hooks = { api: hosted, account: me.account_id, username: me.username, errorText, drafts, reload: () => current === version && route() };
     try {
       if (section === "credits" && key === "top-up" && isWorkspaceRoute(location.hash)) {
         const { topUpPage } = await import("./top-up.js");

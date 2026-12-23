@@ -93,3 +93,53 @@
   .rating-dialog .text-link {margin-left:0}
   .specialist-reviews>header button {margin-left:0}
 }
+
+/* A skill's execution details, orders and feedback belong to this listing alone. */
+.detail:has(>.skill-listing) {max-width:808px}
+.skill-bar .review-jump {display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.skill-bar .review-jump svg {color:var(--gold)}
+.accepted-label {display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.skill-facts {margin:19px 0 12px;color:var(--deep);font-size:14px}
+.skill-facts :is(.skill-count,.skill-scope) {
+  display:inline-flex;align-items:center;gap:6px;padding:0;min-height:34px;font-weight:500
+}
+.skill-facts :is(.skill-count,.skill-scope):hover {text-decoration:underline;text-underline-offset:4px}
+.skill-facts svg,.skill-runtime svg {color:#556d62}
+.skill-facts>span svg {color:var(--gold)}
+.skill-runtime {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0 0 14px;
+  border-bottom:1px solid #d4dfd6;padding-bottom:16px;overflow-wrap:anywhere
+}
+.skill-runtime>div {display:flex;gap:11px;align-items:center}
+.skill-runtime svg,#directory .skill-runtime svg {width:22px;height:22px}
+.skill-runtime dt {font-size:13px;color:var(--muted)}
+.skill-runtime dd {margin:0;color:var(--ink);font-weight:550;font-size:15px}
+.skill-listing .service-info {padding:20px 22px 14px}
+.skill-listing .service-description {font-size:15px}
+.skill-listing .hint {font-size:13px;margin-top:10px}
+.skill-empty {display:grid;gap:2px 11px;grid-template-columns:auto 1fr;padding-top:6px}
+.skill-empty svg {color:var(--gold);margin-top:3px;grid-row:span 2}
+.skill-empty strong {font-size:14px}
+@media(max-width:650px) {
+  .skill-listing .service-info {padding:16px}
+  .skill-facts {font-size:13px;gap:2px 14px;margin:10px 0}
+  .skill-runtime {gap:8px}
+  .skill-runtime>div {gap:7px}
+  .skill-runtime dd {font-size:14px}
+  .skill-runtime svg,#directory .skill-runtime svg {width:17px;height:17px}
+  .skill-bar {gap:10px 6px}
+  .skill-bar .service-actions {display:contents}
+  .skill-bar .review-jump {order:3;flex:none;min-height:34px}
+  .skill-bar :is(.primary,.secondary) {flex:none;padding-inline:11px}
+  .skill-bar .service-identity {flex:1 0 115px;gap:7px}
+}
+@media(min-width:376px) and (max-width:650px) {
+  .skill-bar .secondary {font-size:0;gap:0;border-radius:50%;width:40px;height:40px;padding:0}
+  .skill-bar .review-jump {margin-right:auto}
+}
+@media(max-width:375px) {
+  .skill-bar .service-identity {flex-basis:100%}
+  .skill-bar :is(.primary,.secondary) {padding-inline:9px}
+  .skill-runtime {grid-template-columns:minmax(0,1fr)}
+  .skill-runtime dt,.skill-runtime dd {display:inline;margin-right:9px}
+}
