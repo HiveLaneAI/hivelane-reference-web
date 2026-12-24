@@ -672,6 +672,15 @@ export async function mountLive(me, controls) {
     }).catch(error => { if (current === hostedView) hostStatus.textContent = errorText(error); });
   });
 
+  async function refreshHosted(current) {
+    if (!current || current !== hostedView) return;
+    const snapshot = await hosted.workspace();
+    if (current !== hostedView || snapshot.revision < current.revision) return;
+    updateWallet(snapshot.wallet?.available);
+    await current.render(snapshot);
+    current.revision = Math.max(current.revision, snapshot.revision);
+  }
+
   function watchHosted() {
     // Reuse the hosted revision stream for the rail, without downloading all tasks.
     // Dashboard and My tasks start their conversation stream before loading hosted jobs.
@@ -694,11 +703,7 @@ export async function mountLive(me, controls) {
         updateWallet(data.available_credits);
         if (!current || data.revision === current.revision) return;
         try {
-          const snapshot = await hosted.workspace();
-          if (current !== hostedView) return;
-          updateWallet(snapshot.wallet?.available);
-          await current.render(snapshot);
-          current.revision = snapshot.revision;
+          await refreshHosted(current);
         } catch (error) {
           if (current !== hostedView) return;
           errorText(error);
@@ -825,12 +830,17 @@ export async function mountLive(me, controls) {
       if (["skills", "credits", "jobs"].includes(section) && workspaceReturn("#workspace/" + location.hash.slice(1))) {
         const { jobView, creditPage, creditReturnPage, skillsPage, skillPage, uploadPage } = await import("./hosted.js");
         if (current !== version) return;
-        const order = section === "jobs" ? jobView(key, hooks) : null;
-        let editor;
+        if (section === "jobs") {
+          approval = new window.AbortController();
+          hooks.refresh = () => current === version && refreshHosted(hostedView);
+        }
+        const order = section === "jobs" ? jobView(key, hooks, approval.signal) : null;
+        let editor, read = 0;
         await loadHosted(async snapshot => {
           if (order) {
+            const attempt = ++read;
             const row = await hosted.task(key);
-            if (current !== version) return;
+            if (current !== version || attempt !== read) return;
             order.render(row, snapshot);
             if (!order.area.isConnected) show("My tasks", order.area);
             return;

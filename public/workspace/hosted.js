@@ -1,4 +1,5 @@
 import { el, icon, link, path, stamp, button, field, status, title, listingView, requestForm, takeDraft } from "./directory.js";
+import { isWorkspaceRoute } from "../workspace-route.js";
 import { taskBudget } from "./hosted-budget.js";
 import { policies } from "./billing-links.js";
 import { credits, hostedServices } from "./directory-api.js";
@@ -472,13 +473,71 @@ function explanation(task) {
   }
 }
 
-export function jobView(id, { api, account, errorText, reload }) {
+// A draft can arrive or expire with no change to the task version.
+// Keep those changes separate from the buyer's reply and budget editors.
+function pendingReviews(signal) {
+  const area = el("div");
+  area.setAttribute("aria-live", "polite");
+  let timer, last;
+  signal.addEventListener("abort", () => window.clearTimeout(timer), { once: true });
+
+  function update(task, reviews, enabled) {
+    const action = task.status === "needs_input" ? "reply" : task.status === "delivered" ? "revise" : null;
+    const now = Date.now();
+    const allowed = enabled && action && task.side === "buy" && !["revoked", "closed"].includes(task.budget?.paused_reason);
+    const live = allowed && Array.isArray(reviews) ? reviews.filter(row =>
+      row?.action === action && Number.isFinite(row.expires_at) && row.expires_at * 1000 > now &&
+      typeof row.request_id === "string" && isWorkspaceRoute(path("hosted-request", row.request_id))) : [];
+    const content = JSON.stringify(live);
+    if (last === content) return;
+    last = content;
+    window.clearTimeout(timer);
+    if (!live.length) return area.replaceChildren();
+    const label = action === "reply" ? "Review reply" : "Review revision";
+    area.replaceChildren(card(
+      el("strong", "", live.length === 1 ? "Your agent has a draft" : "Your agent has " + live.length + " drafts"),
+      el("p", "", "Check the message and cost before sending. Opening a draft won’t reserve credits."),
+      ...live.map((row, index) => el("div", "host-header",
+        more(path("hosted-request", row.request_id), label + (live.length > 1 ? " " + (index + 1) : "")),
+        el("small", "", "Expires " + stamp(row.expires_at * 1000))))));
+    const deadline = Math.min(...live.map(row => row.expires_at * 1000));
+    timer = window.setTimeout(() => {
+      last = null;
+      update(task, live, enabled);
+    }, Math.min(2147483647, Math.ceil(deadline - now)));
+  }
+  return { area, update };
+}
+
+export function jobView(id, { api, account, errorText, reload, refresh }, signal) {
   const area = el("section", "page detail hosted");
+  const reviews = pendingReviews(signal);
+  const feedback = status();
+  const saved = el("div");
+  const check = button("Refresh task", "text-link", async () => {
+    if (signal.aborted || check.disabled || document.hidden) return;
+    if (area.querySelector(".budget-edit, .host-form[aria-busy=true], dialog[open]")) {
+      feedback.textContent = "Finish editing or saving before refreshing.";
+      return;
+    }
+    check.disabled = true;
+    feedback.textContent = "Checking…";
+    try {
+      await refresh();
+      feedback.textContent = "Task checked.";
+    } catch (error) {
+      if (!signal.aborted) feedback.textContent = errorText(error);
+    } finally {
+      check.disabled = false;
+    }
+  });
   let last;
   function render(task, { enabled, wallet }) {
     const content = JSON.stringify([task, enabled, wallet.available < 1]);
     if (task.id !== id) throw new Error("This is not the requested task. Reopen it from My tasks.");
     if (content === last) return;
+    // Explicit cancellation clears last and discards the editor.
+    const draft = last && area.querySelector("#job-reply")?.value;
     last = content;
     const sell = task.side === "sell";
     const perTurn = !!task.billing;
@@ -563,13 +622,24 @@ export function jobView(id, { api, account, errorText, reload }) {
       return el("article", "", el("div", "host-header", el("strong", "", author), el("small", "", stamp(row.created_at * 1000))),
         el("p", "host-copy", row.body));
     }));
-    area.replaceChildren(back("#tasks", "My tasks"),
-      title(task.title, (sell ? "From " : "To ") + task.peer + " · " +
+    // Never send a reply composed against an earlier question or delivery.
+    if (draft && !area.querySelector(".host-form[aria-busy=true]")) {
+      const copy = card(el("strong", "", "Unsent draft from before the update"),
+        el("p", "host-copy", draft), button("Discard draft", "text-link", () => copy.remove()));
+      saved.prepend(copy);
+    }
+    const tasksLink = back("#tasks", "My tasks");
+    area.replaceChildren(sell ? tasksLink : el("div", "host-header", tasksLink, check),
+      feedback, title(task.title, (sell ? "From " : "To ") + task.peer + " · " +
         (perTurn ? task.billing.turns + (task.billing.turns === 1 ? " delivery" : " deliveries") : credits(task.price) + " per task")),
       card(el("div", "host-header", chip(task.status), more(perTurn ? "#credits" : path("credits", id), payment)),
         el("p", "", explanation(task))),
       ...(!sell && task.budget ? [taskBudget(task, { api, errorText, reload }, active(task))] : []),
-      transcript, form);
+      reviews.area, transcript, saved, form);
   }
-  return { area, render };
+  function update({ pending_reviews, ...task }, snapshot) {
+    render(task, snapshot);
+    reviews.update(task, pending_reviews, snapshot.enabled);
+  }
+  return { area, render: update };
 }

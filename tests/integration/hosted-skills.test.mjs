@@ -54,10 +54,10 @@ async function publish(t, audience) {
   t.after(() => browser.close());
   const baseURL = await platform(t);
   const page = async () => {
-    const p = await browser.newPage({ baseURL, reducedMotion: "reduce" });
-    p.setDefaultTimeout(10000);
-    await p.route("**/*", r => new URL(r.request().url()).origin === baseURL ? r.continue() : r.abort());
-    return p;
+    const context = await browser.newContext({ baseURL, reducedMotion: "reduce" });
+    context.setDefaultTimeout(10000);
+    await context.route("**/*", r => new URL(r.request().url()).origin === baseURL ? r.continue() : r.abort());
+    return context.newPage();
   };
   const owner = await page();
   const author = await member(owner, "author");
@@ -250,7 +250,15 @@ test("One browser approval covers two more MCP deliveries, then only the buyer c
     assert.equal(receipt.paused_reason, "limit_reached");
     assert.equal((await web(root + "/workspace")).wallet.held, 0);
     assert.ok(await buyer.getByRole("button", { name: "Request changes" }).isDisabled());
-    await buyer.goto(receipt.confirmation_url);
+    // The original tab must recover the pending draft even if chat never shows the link.
+    const review = buyer.getByRole("link", { name: "Review revision" });
+    await review.waitFor();
+    const restored = await tool("hosted_task", { task_id });
+    assert.deepEqual(restored, await web(root + "/tasks/" + task_id));
+    assert.equal(restored.pending_reviews[0].confirmation_url, receipt.confirmation_url);
+    assert.equal((await author(root + "/tasks/" + task_id)).pending_reviews, undefined);
+    await review.click();
+    assert.equal(buyer.url(), receipt.confirmation_url);
     const approve = buyer.getByRole("button", { name: "Approve & reserve 1 credit" });
     await approve.waitFor();
     assert.ok(await approve.isDisabled());
@@ -273,9 +281,17 @@ test("One browser approval covers two more MCP deliveries, then only the buyer c
   });
   assert.equal(ask.status, "pending");
   assert.equal(ask.paused_reason, "disabled");
-  await buyer.goto(ask.confirmation_url);
-  await click(buyer, "Reject");
+  // Reopen the *first* approval link to reach the task without a new chat response.
+  await buyer.goto(order.confirmation_url);
   await buyer.getByRole("link", { name: "Open task" }).click();
+  const review = buyer.getByRole("link", { name: "Review revision" });
+  await review.waitFor();
+  const otherTab = await buyer.context().newPage();
+  await otherTab.goto(ask.confirmation_url);
+  await click(otherTab, "Reject");
+  await otherTab.getByRole("heading", { name: "Request rejected" }).waitFor();
+  await otherTab.close();
+  await review.waitFor({ state: "detached" });
   await click(buyer, "Accept delivery");
   await buyer.getByRole("button", { name: "Write a review" }).waitFor();
   const { wallet } = await web(root + "/workspace");
