@@ -1497,3 +1497,91 @@ test("A failed live snapshot leaves the displayed revision retryable after recon
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
 });
+
+async function delayedRefresh(page, click, state) {
+  await page.getByRole("button", { name: "Refresh task" }).waitFor();
+  const gate = Promise.withResolvers();
+  await page.route("**" + snapshotPath, async route => {
+    await gate.promise;
+    return route.fulfill({ json: taskSnapshot(state) });
+  }, { times: 1 });
+  const read = page.waitForRequest("**" + snapshotPath);
+  await click("Refresh task");
+  await read;
+  return gate.resolve;
+}
+
+for (const width of [1280, 320]) test("Budget edits begun during a delayed refresh survive at " + width + "px", async t => {
+  const { page, go, wait, click, state, requests, errors, fits } = await browser(t, width);
+  state.tasks = [taskWithBudget()];
+  state.wallet.available = 97;
+  await page.route("**/api/v1/hosted/events", route => route.fulfill({ status: 503 }));
+  await go("jobs/" + taskId);
+  const finish = await delayedRefresh(page, click, state);
+  await click("Edit budget");
+  const group = page.getByRole("group", { name: "Task budget" });
+  await group.getByLabel("5 credits").check();
+  await group.getByRole("checkbox").uncheck();
+  state.wallet.available = 0;
+  state.revision++;
+  finish();
+  await wait("Task checked.");
+  assert.equal(await page.locator(".budget-edit").count(), 1);
+  assert.ok(await group.getByLabel("5 credits").isChecked());
+  assert.ok(!await group.getByRole("checkbox").isChecked());
+  assert.ok(await page.getByRole("button", { name: "Save budget" }).isEnabled());
+  assert.equal(await page.locator(".credit-amount").textContent(), "0");
+  await fits();
+  await click("Cancel");
+
+  const changed = await delayedRefresh(page, click, state);
+  await click("Edit budget");
+  await group.getByLabel("Custom").check();
+  await group.getByLabel("Total credits").fill("8");
+  state.tasks[0].budget = { ...defaultBudget(), limit: 7, version: 3, spent: 3, remaining: 4 };
+  state.revision++;
+  changed();
+  await wait("Task checked.");
+  assert.equal(await group.getByLabel("Total credits").inputValue(), "8");
+  assert.ok(await page.getByRole("button", { name: "Save budget" }).isDisabled());
+  await fits();
+  await click("Review latest task");
+  await wait("4 of 7 credits left");
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("A delayed refresh during a failed reply keeps the text and error on the task", async t => {
+  const { page, go, wait, click, state, requests, errors, fits } = await browser(t, 320);
+  state.tasks = [{ ...taskWithBudget(), status: "needs_input", budget: defaultBudget() }];
+  state.wallet.available = 97;
+  await page.route("**/api/v1/hosted/events", route => route.fulfill({ status: 503 }));
+  await go("jobs/" + taskId);
+  const finish = await delayedRefresh(page, click, state);
+  await page.getByLabel("Your reply").fill("Keep these details");
+  const sending = Promise.withResolvers(), fail = Promise.withResolvers(), writes = [];
+  await page.route("**/api/v1/hosted/tasks/" + taskId, async route => {
+    writes.push(route.request().postDataJSON());
+    sending.resolve();
+    await fail.promise;
+    return route.fulfill({ status: 503 });
+  });
+  await click("Reply & reserve 1 credit");
+  await sending.promise;
+  Object.assign(state.tasks[0], { status: "accepted", title: "New state", version: 10 });
+  state.revision++;
+  state.wallet.available--;
+  finish();
+  await wait("New state");
+  fail.resolve();
+  await wait("Hivelane could not complete the request. Try again.");
+  assert.equal(await page.getByLabel("Your reply").inputValue(), "Keep these details");
+  assert.equal(await page.getByRole("button", { name: "Reply & reserve 1 credit" }).count(), 0);
+  await fits();
+  await click("Review latest task");
+  await wait("In progress");
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].body, "Keep these details");
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});

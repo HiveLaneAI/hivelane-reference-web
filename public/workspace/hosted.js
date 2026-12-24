@@ -514,6 +514,9 @@ export function jobView(id, { api, account, errorText, reload, refresh }, signal
   const reviews = pendingReviews(signal);
   const feedback = status();
   const saved = el("div");
+  const navigation = el("div"), summary = el("div"), budgetSlot = el("div");
+  const thread = el("div"), actionSlot = el("div");
+  area.append(navigation, feedback, summary, budgetSlot, reviews.area, thread, saved, actionSlot);
   const check = button("Refresh task", "text-link", async () => {
     if (signal.aborted || check.disabled || document.hidden) return;
     if (area.querySelector(".budget-edit, .host-form[aria-busy=true], dialog[open]")) {
@@ -531,14 +534,14 @@ export function jobView(id, { api, account, errorText, reload, refresh }, signal
       check.disabled = false;
     }
   });
-  let last;
+  let last, budget;
   function render(task, { enabled, wallet }) {
     const content = JSON.stringify([task, enabled, wallet.available < 1]);
     if (task.id !== id) throw new Error("This is not the requested task. Reopen it from My tasks.");
     if (content === last) return;
     // Explicit cancellation clears last and discards the editor.
-    const draft = last && area.querySelector("#job-reply")?.value;
-    last = content;
+    const previous = actionSlot.firstElementChild;
+    const draft = last && previous?.querySelector("#job-reply")?.value;
     const sell = task.side === "sell";
     const perTurn = !!task.billing;
     const payment = perTurn ? totals(task.billing, sell) : receipt(task).label;
@@ -600,7 +603,11 @@ export function jobView(id, { api, account, errorText, reload, refresh }, signal
     if (task.status === "completed") controls.append(browse());
     if (released(task)) controls.append(sell ? more("#skills", "Hosted skills") : browse());
     form.append(controls, note);
-    submit(form, note, errorText, async button => {
+    const reviewLatest = () => controls.replaceChildren(button("Review latest task", "primary", reload));
+    submit(form, note, error => {
+      if (form.dataset.stale) reviewLatest();
+      return errorText(error);
+    }, async button => {
       const action = button.value;
       const data = { action, version: task.version };
       if (["reply", "revise"].includes(action)) {
@@ -608,7 +615,7 @@ export function jobView(id, { api, account, errorText, reload, refresh }, signal
         if (!data.body) throw new Error("Write a message first.");
       }
       return api.submit(id, data);
-    }, reload, () => controls.replaceChildren(button("Review latest task", "primary", reload)));
+    }, reload, reviewLatest);
     form.addEventListener("submit", event => {
       const action = event.submitter?.value;
       const message = { decline: "Decline this job and release the client’s credits?", cancel: "Cancel this task and release the reservation?" }[action];
@@ -622,20 +629,34 @@ export function jobView(id, { api, account, errorText, reload, refresh }, signal
       return el("article", "", el("div", "host-header", el("strong", "", author), el("small", "", stamp(row.created_at * 1000))),
         el("p", "host-copy", row.body));
     }));
-    // Never send a reply composed against an earlier question or delivery.
-    if (draft && !area.querySelector(".host-form[aria-busy=true]")) {
-      const copy = card(el("strong", "", "Unsent draft from before the update"),
-        el("p", "host-copy", draft), button("Discard draft", "text-link", () => copy.remove()));
-      saved.prepend(copy);
-    }
+    // Replace only read-only content. An update may have started before the
+    // buyer began editing, opened a review dialog or submitted a reply.
     const tasksLink = back("#tasks", "My tasks");
-    area.replaceChildren(sell ? tasksLink : el("div", "host-header", tasksLink, check),
-      feedback, title(task.title, (sell ? "From " : "To ") + task.peer + " · " +
+    navigation.replaceChildren(sell ? tasksLink : el("div", "host-header", tasksLink, check));
+    summary.replaceChildren(title(task.title, (sell ? "From " : "To ") + task.peer + " · " +
         (perTurn ? task.billing.turns + (task.billing.turns === 1 ? " delivery" : " deliveries") : credits(task.price) + " per task")),
       card(el("div", "host-header", chip(task.status), more(perTurn ? "#credits" : path("credits", id), payment)),
-        el("p", "", explanation(task))),
-      ...(!sell && task.budget ? [taskBudget(task, { api, errorText, reload }, active(task))] : []),
-      reviews.area, transcript, saved, form);
+        el("p", "", explanation(task))));
+    thread.replaceChildren(transcript);
+    if (budgetSlot.querySelector(".budget-edit")) {
+      budget.update(task);
+    } else {
+      budget = !sell && task.budget ? taskBudget(task, { api, errorText, reload }, active(task)) : null;
+      budgetSlot.replaceChildren(...(budget ? [budget.panel] : []));
+    }
+
+    // Leave an outstanding POST attached to its original form. A failure must
+    // show its error and text, with no submit action for an outdated version.
+    if (previous?.ariaBusy === "true") previous.dataset.stale = "true";
+    if (!previous?.dataset.stale) {
+      if (draft) {
+        const copy = card(el("strong", "", "Unsent draft from before the update"),
+          el("p", "host-copy", draft), button("Discard draft", "text-link", () => copy.remove()));
+        saved.prepend(copy);
+      }
+      actionSlot.replaceChildren(form);
+    }
+    last = content;
   }
   function update({ pending_reviews, ...task }, snapshot) {
     render(task, snapshot);
