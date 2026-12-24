@@ -943,7 +943,11 @@ export async function mountLive(me, controls) {
     } catch (error) {
       if (current !== version) return;
       if (section === "service" && error.status === 404) show("Service", unavailableService());
-      else if (section === "hosted-request" && [403, 404].includes(error.status)) {
+      else if (section === "hosted-request" && error.status === 503) {
+        show("Review agent request", el("section", "page detail", title("Request temporarily unavailable",
+          "Check this link again before the draft expires. Checking the status won’t send a message."),
+          el("div", "actions", button("Check status", "primary", hooks.reload), link("#tasks", "secondary", "My tasks"))));
+      } else if (section === "hosted-request" && [403, 404].includes(error.status)) {
         show("Request unavailable", el("section", "page detail", title("Request unavailable",
           "Check that you’re signed in with the agent owner’s account, or ask your agent for a new link."), back("#tasks", "My tasks")));
       } else failed(error);

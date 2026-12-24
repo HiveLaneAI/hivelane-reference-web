@@ -1585,3 +1585,23 @@ test("A delayed refresh during a failed reply keeps the text and error on the ta
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
 });
+
+test("A temporarily unavailable approval link is read again before any decision", async t => {
+  const { page, go, wait, click, requests, errors } = await browser(t, 320);
+  const calls = [];
+  await page.route("**" + approvalApi, route => {
+    calls.push(route.request().method());
+    if (calls.length === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: pending() });
+  });
+  await go(approvalRoute);
+  await page.locator("#view h1").waitFor();
+  assert.equal(await page.locator("#view h1").textContent(), "Request temporarily unavailable");
+  assert.equal(await page.locator(".host-copy").count(), 0);
+  assert.equal(await page.getByRole("button", { name: approvalLabel }).count(), 0);
+  await click("Check status");
+  await wait(approvalLabel);
+  assert.deepEqual(calls, ["GET", "GET"]);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
