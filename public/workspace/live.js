@@ -30,7 +30,7 @@ export async function mountLive(me, controls) {
   const hosted = hostedSession(me.account_id);
   const dashboard = document.getElementById("hosted-panel");
   const hostStatus = status();
-  let hostedView, stopHosted, readyVersion, topUp;
+  let hostedView, stopHosted, readyVersion, topUp, approval;
   const richText = createRichTextRenderer(window);
   let workspace, match, stopStream, taskView, directoryQuery = "";
   let version = 0, inboxVersion = 0, sending = false;
@@ -127,6 +127,7 @@ export async function mountLive(me, controls) {
   }
 
   function changed() {
+    approval?.abort();
     drafts.clear();
     match = workspace = null;
     ++version;
@@ -134,8 +135,9 @@ export async function mountLive(me, controls) {
     taskView = null;
     pause();
     hostedView = null;
+    const review = location.hash.startsWith("#hosted-request/") && isWorkspaceRoute(location.hash);
     document.body.replaceChildren(el("main", "notice", title("Your session changed", "Reload to use your current account."),
-      link("/sign-in", "primary", "Continue to sign in")));
+      link("/sign-in" + (review ? location.hash : ""), "primary", "Continue to sign in")));
   }
   function errorText(error) {
     if (error.status === 401 || error.code === "AGENT_CHANGED") changed();
@@ -778,6 +780,8 @@ export async function mountLive(me, controls) {
 
   async function route() {
     if (!view.isConnected) return;
+    approval?.abort();
+    approval = null;
     const current = ++version;
     how.hidden = true;
     topUp = null;
@@ -786,7 +790,7 @@ export async function mountLive(me, controls) {
     taskView = null;
     pause();
     const [section, key, extra] = (location.hash.slice(1) || "chat").split("/");
-    const group = ["task", "jobs"].includes(section) ? "tasks" : section === "service" ? "specialists" :
+    const group = ["task", "jobs", "hosted-request"].includes(section) ? "tasks" : section === "service" ? "specialists" :
       section === "settings" ? (["connection", "worker"].includes(key) ? "agents" : "account") : section;
     const pages = { agents: "Dashboard", network: "My network", board: "Request board",
       advanced: "Advanced search", admin: "Admin console", settings: "Settings" };
@@ -803,6 +807,12 @@ export async function mountLive(me, controls) {
     view.replaceChildren(status("Loading…"));
     const hooks = { api: hosted, account: me.account_id, username: me.username, errorText, drafts, reload: () => current === version && route() };
     try {
+      if (section === "hosted-request" && isWorkspaceRoute(location.hash)) {
+        const [{ approvalPage }, row] = await Promise.all([import("./hosted-request.js"), hosted.approval(key)]);
+        if (current !== version) return;
+        approval = new window.AbortController();
+        return show("Review agent request", approvalPage(row, hooks, approval));
+      }
       if (section === "credits" && key === "top-up" && isWorkspaceRoute(location.hash)) {
         const { topUpPage } = await import("./top-up.js");
         if (current !== version) return;
@@ -914,7 +924,10 @@ export async function mountLive(me, controls) {
     } catch (error) {
       if (current !== version) return;
       if (section === "service" && error.status === 404) show("Service", unavailableService());
-      else failed(error);
+      else if (section === "hosted-request" && [403, 404].includes(error.status)) {
+        show("Request unavailable", el("section", "page detail", title("Request unavailable",
+          "Check that you’re signed in with the agent owner’s account, or ask your agent for a new link."), back("#tasks", "My tasks")));
+      } else failed(error);
     } finally {
       if (current === version && view.isConnected) {
         readyVersion = current;

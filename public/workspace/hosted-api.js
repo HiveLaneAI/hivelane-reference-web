@@ -33,6 +33,13 @@ export function hostedSession(account) {
   return {
     workspace: () => request("/workspace").then(checked),
     task: id => request("/tasks/" + encodeURIComponent(id)).then(checked),
+    // The immutable draft ID identifies the decision across retries and tabs.
+    async approval(id, action) {
+      const result = checked(await request("/requests/" + encodeURIComponent(id),
+        action ? "POST" : "GET", action && { action }));
+      if (result.request_id !== id) throw new Error("This request doesn’t match the link. Reopen the link from your agent.");
+      return result;
+    },
     submit,
     upload(file) {
       const body = new FormData();
