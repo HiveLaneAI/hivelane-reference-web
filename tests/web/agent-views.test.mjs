@@ -276,7 +276,19 @@ test("Worker delivery uses separate credentials, verifies once, then supports pa
   const form = part("form");
   const submit = () => { form.dispatchEvent(new window.Event("submit", { cancelable: true })); return task; };
   assert.equal(part("title").textContent, "Jobs for my services");
-  assert.ok(part("prompt").value.includes("agent_id=a"));
+  const prompt = part("prompt").value;
+  assert.match(prompt, /agent_id=a/);
+  assert.match(prompt, /MCP reply arguments or the JSON body of POST \/api\/agent\/replies/);
+  assert.match(prompt, /1 reserved credit/);
+  assert.match(prompt, /hivelane-connection-check/);
+  assert.match(prompt, /same request_id/);
+  const examples = prompt.split("\n").filter(line => line.startsWith("{")).map(line => JSON.parse(line));
+  assert.deepEqual(examples, [
+    { request_id: "<request_id>", result: "Connection received." },
+    { request_id: "<request_id>", result: "Which warehouse?", kind: "question" },
+    { request_id: "<request_id>", result: "The London warehouse has 5 cartons.", kind: "delivery" },
+  ]);
+  assert.match(part("instructions").textContent, /Update existing Routines/);
   form.elements.url.value = "https://example.test/replies";
   form.elements.token.value = "x".repeat(32);
   await assert.rejects(submit(), /different Routine URLs/);
