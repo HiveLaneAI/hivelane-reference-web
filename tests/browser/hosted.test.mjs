@@ -1392,3 +1392,108 @@ test("A job opens and refreshes without downloading workspace history", async t 
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
 });
+
+function hostedEvent(route, revision, available) {
+  const payload = { account_id: "owner", revision, available_credits: available };
+  return route.fulfill({ contentType: "text/event-stream", body: "data: " + JSON.stringify(payload) + "\n\n" });
+}
+
+test("A manual check joins the live task read and commits the balance only with its result", async t => {
+  const { page, go, state, wait, click, errors, requests, fits } = await browser(t, 320);
+  state.tasks = [taskWithBudget()];
+  state.wallet.available = 97;
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  await page.route("**/api/v1/hosted/events", route => hostedEvent(route, 2, 0));
+  let reads = 0;
+  await page.route("**" + snapshotPath, async route => {
+    if (++reads === 1) return route.fulfill({ json: taskSnapshot(state) });
+    if (reads > 2) return route.fulfill({ status: 503 });
+    started.resolve();
+    await release.promise;
+    return route.fulfill({ json: { ...taskSnapshot(state), revision: 2, wallet: { available: 0 },
+      task: { ...state.tasks[0], title: "Latest revision" } } });
+  });
+  await go("jobs/" + taskId);
+  await started.promise;
+  await click("Refresh task");
+  assert.equal(await page.locator(".credit-amount").textContent(), "97");
+  release.resolve();
+  await wait("Task checked.");
+  await wait("Latest revision");
+  assert.equal(await page.locator(".credit-amount").textContent(), "0");
+  assert.equal(reads, 2);
+  await fits();
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("A stale manual response cannot roll back a newer live revision or enable a paid reply", async t => {
+  const { page, go, state, wait, click, requests, errors } = await browser(t, 1280);
+  state.tasks = [{ ...taskWithBudget(), status: "needs_input", budget: defaultBudget() }];
+  state.wallet.available = 97;
+  const event = Promise.withResolvers(), read = Promise.withResolvers(), release = Promise.withResolvers();
+  let reads = 0, concurrent = false, delayed = false;
+  await page.route("**/api/v1/hosted/events", async route => {
+    await event.promise;
+    await hostedEvent(route, 2, 0);
+  });
+  await page.route("**" + snapshotPath, async route => {
+    if (++reads === 1) return route.fulfill({ json: taskSnapshot(state) });
+    if (reads === 2) {
+      delayed = true;
+      read.resolve();
+      await release.promise;
+      delayed = false;
+      return route.fulfill({ json: { ...taskSnapshot(state), revision: 1, wallet: { available: 1 },
+        task: { ...state.tasks[0], title: "Stale revision" } } });
+    }
+    concurrent ||= delayed;
+    return route.fulfill({ json: { ...taskSnapshot(state), revision: 2, wallet: { available: 0 },
+      task: { ...state.tasks[0], title: "Current question" } } });
+  });
+  await go("jobs/" + taskId);
+  await click("Refresh task");
+  await read.promise;
+  const stream = page.waitForResponse("**/api/v1/hosted/events");
+  event.resolve();
+  await (await stream).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  release.resolve();
+  await wait("Task checked.");
+  await wait("Current question");
+  assert.equal(concurrent, false);
+  assert.equal(reads, 3);
+  assert.equal(await page.locator(".credit-amount").textContent(), "0");
+  assert.ok(await page.getByRole("button", { name: "Reply & reserve 1 credit" }).isDisabled());
+  assert.equal(await page.getByText("Stale revision").count(), 0);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("A failed live snapshot leaves the displayed revision retryable after reconnect", async t => {
+  const { page, go, state, wait, requests, errors } = await browser(t, 1280);
+  state.tasks = [taskWithBudget()];
+  state.wallet.available = 97;
+  const retry = Promise.withResolvers();
+  let streams = 0, reads = 0;
+  await page.route("**/api/v1/hosted/events", async route => {
+    if (++streams > 1) await retry.promise;
+    return hostedEvent(route, 2, 3);
+  });
+  await page.route("**" + snapshotPath, route => {
+    if (++reads === 1) return route.fulfill({ json: taskSnapshot(state) });
+    if (reads === 2) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: { ...taskSnapshot(state), revision: 2, wallet: { available: 3 },
+      task: { ...state.tasks[0], title: "Recovered revision" } } });
+  });
+  await go("jobs/" + taskId);
+  await wait("Hosted work · Reconnecting…");
+  await wait("Checkout review");
+  assert.equal(await page.locator(".credit-amount").textContent(), "97");
+  retry.resolve();
+  await wait("Recovered revision");
+  assert.equal(reads, 3);
+  assert.equal(await page.locator(".credit-amount").textContent(), "3");
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});

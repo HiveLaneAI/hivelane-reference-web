@@ -664,21 +664,34 @@ export async function mountLive(me, controls) {
     if (location.hash !== "#agents") return;
     const current = hostedView;
     if (!current || !dashboard || dashboard.hidden) return;
-    hosted.workspace().then(snapshot => {
-      if (current !== hostedView || snapshot.revision < current.revision) return;
-      updateWallet(snapshot.wallet?.available);
-      current.render(snapshot);
-      current.revision = snapshot.revision;
-    }).catch(error => { if (current === hostedView) hostStatus.textContent = errorText(error); });
+    refreshHosted(current).catch(error => { if (current === hostedView) hostStatus.textContent = errorText(error); });
   });
 
-  async function refreshHosted(current) {
+  async function refreshHosted(current, revision) {
     if (!current || current !== hostedView) return;
-    const snapshot = await current.read();
-    if (current !== hostedView || snapshot.revision < current.revision) return;
-    current.render(snapshot);
-    updateWallet(snapshot.wallet?.available);
-    current.revision = Math.max(current.revision, snapshot.revision);
+    if (revision !== undefined) current.wanted = Math.max(current.wanted, revision);
+    if (current.pending) return current.pending;
+
+    // Manual checks and stream notifications share a single read for this view.
+    // If a newer event arrived in flight, skip stale data and read that revision.
+    async function refresh() {
+      while (current === hostedView) {
+        const requested = current.wanted;
+        const snapshot = await current.read();
+        if (current !== hostedView) return;
+        if (snapshot.revision < current.wanted) {
+          if (requested < current.wanted) continue;
+          // Let the stream back off and retry without advancing the cursor.
+          throw new Error("An update is still loading. Refresh to try again.");
+        }
+        current.render(snapshot);
+        updateWallet(snapshot.wallet?.available);
+        current.wanted = current.revision = snapshot.revision;
+        return;
+      }
+    }
+    current.pending = refresh().finally(() => { current.pending = null; });
+    return current.pending;
   }
 
   function watchHosted() {
@@ -699,11 +712,10 @@ export async function mountLive(me, controls) {
       async onEvent(type, data) {
         if (routeVersion !== version || current !== hostedView || type === "heartbeat") return;
         if (data.account_id !== me.account_id) return changed();
-        if (current && data.revision < current.revision) return;
-        updateWallet(data.available_credits);
-        if (!current || data.revision === current.revision) return;
+        if (!current) return updateWallet(data.available_credits);
+        if (!Number.isSafeInteger(data.revision) || data.revision <= current.revision) return;
         try {
-          await refreshHosted(current);
+          await refreshHosted(current, data.revision);
         } catch (error) {
           if (current !== hostedView) return;
           errorText(error);
@@ -727,7 +739,7 @@ export async function mountLive(me, controls) {
     render(snapshot);
     updateWallet(snapshot.wallet?.available);
     if (current !== version || !live) return;
-    hostedView = { revision: snapshot.revision, read, render };
+    hostedView = { revision: snapshot.revision, wanted: snapshot.revision, read, render };
   }
 
   function watch(resuming = false) {
