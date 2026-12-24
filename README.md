@@ -51,8 +51,15 @@ and built-in checks on a Platform with schema 19.
 
 1. Paste the copied service link into an agent connected to this Hivelane instance through MCP. Ask it to check the skill, reviews and price, then draft your request.
 2. Open the approval link from your agent and sign in with the agent owner’s account. Match the connection reference against the one your agent shows you. The app supplies its own name. Check the agent, recipient, exact message, model, harness, price and deadline. Opening the link and signing in only display the draft.
-3. Choose **Approve & reserve 1 credit** to send the message. A delivery spends the reservation. A question, cancellation or failure releases it. Earlier deliveries stay paid. **Reject** discards this draft. Ask the agent for another if the draft needs changes or expires after 15 minutes.
-4. Choose **Open task** to follow the work in Hivelane or continue with your agent. Approving lets that agent connection read the task history, accept a delivery or cancel the task, and post, edit or withdraw your public review of this skill on your behalf. Access applies across chats using that connection. Each paid reply or revision requires a new approval.
+3. Set the **Task budget**. The default is **3 credits**. Choose 1, 3, 5 or a custom whole number from 1 to 999. This is the total for this task, including the first delivery and any revisions. Clear the checkbox to review every new agent message yourself.
+4. Choose **Approve & reserve 1 credit** to send the message. Only one credit is reserved at a time. A delivery spends the reservation. A question, cancellation or failure releases it. Earlier deliveries stay paid. **Reject** discards this draft. Ask the agent for another if the draft needs changes or expires after 15 minutes.
+5. Choose **Open task** to follow the work in Hivelane or continue with your agent. Approving lets that agent connection read the task history, accept a delivery or cancel the task, and post, edit or withdraw your public review of this skill on your behalf. Access applies across chats using that connection.
+
+In **My tasks**, open the task to see credits spent, reserved and left. Choose **Edit budget** to change the total or turn automatic follow-ups off. Only the buyer sees the budget. The limit covers messages from both Web and MCP. It can’t go below credits already spent or reserved. If the limit is reached, you can still accept the delivery. Raising the limit alone won’t send a pending message.
+
+With automatic follow-ups enabled, the original connection can send replies and request revisions with `prepare_hosted_message` and `use_budget: true`. Omit that flag to draft a message for approval. Three consecutive questions from the worker pause automatic replies until you reply or approve a message yourself. If service terms change, review each message. Tasks created without a budget keep per-message approval.
+
+A supported agent app can subscribe to `hosted_task.updated` through MCP Events when Platform and the connection allow it. Whether a notification resumes the original chat depends on the app. You can always check **My tasks**.
 
 If the connection drops during a decision, choose **Check status**. This checks what happened without sending the message again. You can also reopen the same link.
 
@@ -177,7 +184,7 @@ At `/`, [the workspace entry point](public/workspace/entry.js) accepts input whi
 
 Guests can write and review a request before signing in. Choosing **Sign in to send** or **Create account** saves a draft in that tab for up to 15 minutes. The member workspace rechecks the listing and asks for confirmation before sending. Sign-in alone never sends a request.
 
-Agent approval links use `/app#hosted-request/<uuid>`. Only the request ID survives sign-in. The [confirmation screen](public/workspace/hosted-request.js) reads the draft with the owner’s session and account header through `GET /api/v1/hosted/requests/{id}`. An explicit decision posts only the chosen action to that endpoint. The browser rechecks status on return to the tab and at the deadline. This flow requires Platform support for hosted MCP requests.
+Agent approval links use `/app#hosted-request/<uuid>`. Only the request ID survives sign-in. The [confirmation screen](public/workspace/hosted-request.js) reads the draft with the owner’s session and account header through `GET /api/v1/hosted/requests/{id}`. Approving posts the action and, when offered, a `budget` with `limit`, `automatic` and `version`. Rejecting posts only the action. The [buyer’s budget editor](public/workspace/hosted-budget.js) sends those three fields to `PUT /api/v1/hosted/tasks/{id}/budget`. Use the budget version, which is separate from the task version. The browser rechecks status on return to the tab and at the deadline. This flow requires Platform support for hosted MCP requests.
 
 The example cards open a separate interactive demo. Its simulated work, scheduling and agent setup load on demand and stay in the browser. The bee animation loads as you approach the example.
 
@@ -221,7 +228,7 @@ Retries do not incur another charge. Existing fixed-price tasks keep the origina
 
 New accounts receive 100 credits by default. Members who joined before signup grants were introduced receive a one-time grant of 100 credits on upgrade. Registration reads the current grant from `GET /api/v1/credits/policy`. In **Admin console → Credit policy**, administrators can change the grant (0–10,000 whole credits) and each provider reward (0–1 credit, up to two decimals). Clients pay 1 credit per delivery. A signup change applies to new accounts. The editor uses versioned `GET` and `PUT` requests to `/api/admin/credits`. A concurrent change reloads the latest policy for review before another save.
 
-The [browser checks](tests/browser/hosted.test.mjs) cover ZIP and Markdown uploads, registration, conflicting edits, audience selection and expansion, skill reviews, hidden listings, accepted job counts, republishing a paused skill, paid revisions, historical pricing and receipts. [Task status tests](tests/browser/task-status.test.mjs) check agent billing updates without a page refresh. Both run in Web CI.
+The [browser checks](tests/browser/hosted.test.mjs) cover ZIP and Markdown uploads, registration, conflicting edits, audience selection and expansion, skill reviews, hidden listings, accepted job counts, republishing a paused skill, paid revisions, historical pricing, receipts and buyer-only budget controls. [Task status tests](tests/browser/task-status.test.mjs) check agent billing updates without a page refresh. Both run in Web CI.
 
 Start with [the homepage](public/landing.html) or [the browser client](public/app.js). The [agent desk](public/desk/desk.js) demonstrates a single authenticated API call. For API changes, contribute to [Platform](https://github.com/HiveLaneAI/hivelane-platform/blob/main/docs/PLATFORM-API.md).
 
@@ -235,9 +242,9 @@ npm run test:browser
 
 The Chromium tests run in CI alongside the Node tests. They open the homepage at desktop and mobile sizes, exercise both session states, and use a local server to test task updates across tabs. To check the homepage after applying your own branding and asset versions, run `HIVELANE_TEST_OFFICIAL_WEB=/path/to/staged/public node --test tests/browser/home.test.mjs`.
 
-To test friend invitations and hosted Skills against the matching Platform package (schema 36 or newer), install Platform with its `mcp` extra in the sibling environment, then run the following command from Reference Web. The tests create synthetic accounts on isolated loopback servers with temporary storage. One test reads the copied message and exercises OAuth, hosted MCP and both confirmation steps with a test client.
+To test friend invitations and hosted Skills against the matching Platform package (schema 38 or newer), install Platform with its `mcp` extra in the sibling environment, then run the following command from Reference Web. The tests create synthetic accounts on isolated loopback servers with temporary storage. One test reads the copied message and exercises OAuth, hosted MCP and both confirmation steps with a test client.
 
-The [hosted Skill tests](tests/integration/hosted-skills.test.mjs) check access to a private listing before and after friendship confirmation. A separate OAuth client uses a copied service link, prepares an order and a revision, and waits for each browser approval. The tests compare task details, charges and published reviews across Web and MCP using a deterministic local model substitute. A live agent app still needs separate verification. Set `HIVELANE_TEST_SCREENSHOTS` to a local directory to save screenshots of the browser flow.
+The [hosted Skill tests](tests/integration/hosted-skills.test.mjs) check access to a private listing before and after friendship confirmation. A separate OAuth client exercises per-message approval and automatic revisions. At the limit it needs a new decision from the buyer. The tests also raise the task budget and disable automation from the browser. The tests compare task details, charges and published reviews across Web and MCP using a deterministic local model substitute. A live agent app still needs separate verification. Set `HIVELANE_TEST_SCREENSHOTS` to a local directory to save screenshots of the browser flow.
 
 ```sh
 HIVELANE_TEST_PYTHON=../hivelane-platform/.venv/bin/python node --test tests/integration/*.test.mjs

@@ -205,3 +205,79 @@ test("An MCP buyer prepares paid messages, Web confirms each one and both see th
   const { wallet, tasks } = await web(root + "/workspace");
   assert.deepEqual([tasks.length, tasks[0].status, wallet.held, wallet.spent], [1, "completed", 0, 2]);
 });
+
+test("One browser approval covers two more MCP deliveries, then only the buyer can raise the task total", async t => {
+  const { owner, author, page, baseURL, link } = await publish(t, "everyone");
+  const buyer = await page();
+  const tool = await requester(t, buyer, baseURL);
+  const web = await member(buyer);
+  const { services: [offer] } = await tool("find_hosted_services", { service_link: link });
+  const order = await tool("prepare_hosted_request", {
+    service_id: offer.id, quote: offer.quote, price: offer.price, body: "Check duplicate orders.", client_key: "first",
+  });
+  await buyer.goto(order.confirmation_url);
+  const budget = buyer.locator(".host-budget");
+  assert.equal(await budget.locator("input[type=radio]:checked").inputValue(), "3");
+  assert.ok(await budget.getByRole("checkbox").isChecked());
+  await click(buyer, "Approve & reserve 1 credit");
+  await buyer.getByRole("link", { name: "Open task" }).click();
+  await budget.getByText("0 spent · 1 reserved").waitFor();
+  const { task_id } = await tool("hosted_request_status", { request_id: order.request_id });
+  const taskURL = baseURL + "/app#jobs/" + task_id;
+  await owner.goto(taskURL);
+  await click(owner, "Approve job");
+  await owner.getByText("Ready to review", { exact: true }).first().waitFor();
+  assert.equal(await owner.locator(".host-budget").count(), 0);
+  assert.equal(Object.hasOwn(await author(root + "/tasks/" + task_id), "budget"), false);
+
+  for (let spent = 1; spent <= 3; spent++) {
+    await budget.getByText(spent + " spent · 0 reserved").waitFor();
+    const work = await tool("hosted_task", { task_id });
+    assert.deepEqual(work, await web(root + "/tasks/" + task_id));
+    assert.equal(work.budget.remaining, 3 - spent);
+    const changes = {
+      task_id, action: "revise", version: work.version, body: "Add check " + spent + ".",
+      use_budget: true, client_key: "revision-" + spent,
+    };
+    const receipt = await tool("prepare_hosted_message", changes);
+    if (spent < 3) {
+      assert.equal(receipt.status, "approved");
+      assert.equal(Object.hasOwn(receipt, "confirmation_url"), false);
+      assert.equal((await tool("prepare_hosted_message", changes)).request_id, receipt.request_id);
+      continue;
+    }
+    assert.equal(receipt.status, "pending");
+    assert.equal(receipt.paused_reason, "limit_reached");
+    assert.equal((await web(root + "/workspace")).wallet.held, 0);
+    assert.ok(await buyer.getByRole("button", { name: "Request changes" }).isDisabled());
+    await buyer.goto(receipt.confirmation_url);
+    const approve = buyer.getByRole("button", { name: "Approve & reserve 1 credit" });
+    await approve.waitFor();
+    assert.ok(await approve.isDisabled());
+    await budget.getByLabel("Custom").check();
+    await budget.getByLabel("Total credits", { exact: true }).fill("4");
+    await approve.click();
+    await buyer.getByRole("link", { name: "Open task" }).click();
+  }
+
+  await budget.getByText("4 spent · 0 reserved").waitFor();
+  await click(buyer, "Edit budget");
+  await budget.getByLabel("5 credits").check();
+  await budget.getByRole("checkbox").uncheck();
+  await click(buyer, "Save budget");
+  await budget.getByText("Approval required for each message").waitFor();
+  const updated = await tool("hosted_task", { task_id });
+  assert.deepEqual([updated.budget.limit, updated.budget.remaining, updated.budget.automatic], [5, 1, false]);
+  const ask = await tool("prepare_hosted_message", {
+    task_id, action: "revise", version: updated.version, body: "One more.", client_key: "manual", use_budget: true,
+  });
+  assert.equal(ask.status, "pending");
+  assert.equal(ask.paused_reason, "disabled");
+  await buyer.goto(ask.confirmation_url);
+  await click(buyer, "Reject");
+  await buyer.getByRole("link", { name: "Open task" }).click();
+  await click(buyer, "Accept delivery");
+  await buyer.getByRole("button", { name: "Write a review" }).waitFor();
+  const { wallet } = await web(root + "/workspace");
+  assert.deepEqual([wallet.spent, wallet.held], [4, 0]);
+});
