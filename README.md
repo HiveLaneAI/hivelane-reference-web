@@ -244,7 +244,7 @@ npx playwright install --only-shell chromium
 npm run test:browser
 ```
 
-The Chromium tests run in CI alongside the Node tests. They open the homepage at desktop and mobile sizes, exercise both session states, and use a local server to test task updates across tabs. To check the homepage after applying your own branding and asset versions, run `HIVELANE_TEST_OFFICIAL_WEB=/path/to/staged/public node --test tests/browser/home.test.mjs`.
+The Chromium tests run in CI alongside the Node tests. They open the homepage at desktop and mobile sizes, exercise both session states, and use a local server to test task updates across tabs. To check the homepage and hosted skills after applying your own branding and asset versions, run `HIVELANE_TEST_OFFICIAL_WEB=/path/to/staged/public node --test tests/browser/home.test.mjs tests/browser/hosted.test.mjs`. The hosted tests report the SHA-256 digest of the served hosted module and fail if the selected Web directory is missing.
 
 To test friend invitations and hosted Skills against the matching Platform package (schema 38 or newer), install Platform with its `mcp` extra in the sibling environment, then run the following command from Reference Web. The tests create synthetic accounts on isolated loopback servers with temporary storage. One test reads the copied message and exercises OAuth, hosted MCP and both confirmation steps with a test client.
 

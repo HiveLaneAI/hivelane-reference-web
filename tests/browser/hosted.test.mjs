@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { chromium } from "playwright";
 
-const root = fileURLToPath(new URL("../../public/", import.meta.url));
+const staged = process.env.HIVELANE_TEST_OFFICIAL_WEB;
+const root = staged ?? fileURLToPath(new URL("../../public/", import.meta.url));
+assert.ok(root, "HIVELANE_TEST_OFFICIAL_WEB must point to a built Web directory");
+// Hash the same asset tree as the browser, including the immutable release prefix.
+const entry = readFileSync(resolve(root, "index.html"), "utf8").match(/src="\/assets\/((?:immutable\/[a-f0-9]+\/)?)app\.js"/);
+assert.ok(entry, "Missing Web entry point in index.html");
+const hostedScript = readFileSync(resolve(root, entry[1], "workspace/hosted.js"));
+console.log("Hosted Web", staged ? "staged" : "reference", "hosted.js SHA-256", createHash("sha256").update(hostedScript).digest("hex"));
 const skillId = "dc18d23a-ce3b-4e4e-ae38-2c3b60435a90", taskId = "7518b053-8af2-4ea4-a14a-9655dbdf0ce8";
 
 const policy = { version: 2, signup_credits: 100, skill_reward: 0.5, agent_reward: 1, turn_price: 1 };
@@ -907,10 +916,12 @@ for (const width of [1280, 390]) test("Agent request at " + width + "px waits fo
   const text = await review.innerText();
   for (const expected of [row.agent_name, "@member", row.seller_name, row.title, row.runtime.model, row.runtime.harness,
     "self-reported", row.client_name, row.connection_ref, "across chats using this connection",
-    "model provider", "1 credit per delivery", "Expires", "releases the reservation", "read this task’s history", "accept a delivery",
+    "1 credit per delivery", "Expires", "releases the reservation", "read this task’s history", "accept a delivery",
     "cancel the task", "post, edit or withdraw your public review", "Each new paid message needs your approval."]) {
     assert.ok(text.includes(expected), expected);
   }
+  // Operators can name the provider and enumerate the information sent to it.
+  assert.match(text, /model provider receives the context|sends this provider .*task messages/);
   assert.equal(await review.locator(".host-copy").textContent(), row.body);
   assert.equal(await review.getByRole("link", { name: "View skill" }).getAttribute("href"), "#service/hosted-" + skillId);
   await fits();
