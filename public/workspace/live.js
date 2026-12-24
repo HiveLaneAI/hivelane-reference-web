@@ -664,21 +664,34 @@ export async function mountLive(me, controls) {
     if (location.hash !== "#agents") return;
     const current = hostedView;
     if (!current || !dashboard || dashboard.hidden) return;
-    hosted.workspace().then(snapshot => {
-      if (current !== hostedView || snapshot.revision < current.revision) return;
-      updateWallet(snapshot.wallet?.available);
-      current.render(snapshot);
-      current.revision = snapshot.revision;
-    }).catch(error => { if (current === hostedView) hostStatus.textContent = errorText(error); });
+    refreshHosted(current).catch(error => { if (current === hostedView) hostStatus.textContent = errorText(error); });
   });
 
-  async function refreshHosted(current) {
+  async function refreshHosted(current, revision) {
     if (!current || current !== hostedView) return;
-    const snapshot = await hosted.workspace();
-    if (current !== hostedView || snapshot.revision < current.revision) return;
-    updateWallet(snapshot.wallet?.available);
-    await current.render(snapshot);
-    current.revision = Math.max(current.revision, snapshot.revision);
+    if (revision !== undefined) current.wanted = Math.max(current.wanted, revision);
+    if (current.pending) return current.pending;
+
+    // Manual checks and stream notifications share a single read for this view.
+    // If a newer event arrived in flight, skip stale data and read that revision.
+    async function refresh() {
+      while (current === hostedView) {
+        const requested = current.wanted;
+        const snapshot = await current.read();
+        if (current !== hostedView) return;
+        if (snapshot.revision < current.wanted) {
+          if (requested < current.wanted) continue;
+          // Let the stream back off and retry without advancing the cursor.
+          throw new Error("An update is still loading. Refresh to try again.");
+        }
+        current.render(snapshot);
+        updateWallet(snapshot.wallet?.available);
+        current.wanted = current.revision = snapshot.revision;
+        return;
+      }
+    }
+    current.pending = refresh().finally(() => { current.pending = null; });
+    return current.pending;
   }
 
   function watchHosted() {
@@ -699,11 +712,10 @@ export async function mountLive(me, controls) {
       async onEvent(type, data) {
         if (routeVersion !== version || current !== hostedView || type === "heartbeat") return;
         if (data.account_id !== me.account_id) return changed();
-        if (current && data.revision < current.revision) return;
-        updateWallet(data.available_credits);
-        if (!current || data.revision === current.revision) return;
+        if (!current) return updateWallet(data.available_credits);
+        if (!Number.isSafeInteger(data.revision) || data.revision <= current.revision) return;
         try {
-          await refreshHosted(current);
+          await refreshHosted(current, data.revision);
         } catch (error) {
           if (current !== hostedView) return;
           errorText(error);
@@ -713,21 +725,21 @@ export async function mountLive(me, controls) {
     });
   }
 
-  async function loadHosted(render, { optional = false, live = true } = {}) {
+  async function loadHosted(render, { optional = false, live = true, read = hosted.workspace } = {}) {
     const current = version;
     let snapshot;
-    try { snapshot = await hosted.workspace(); }
+    try { snapshot = await read(); }
     catch (error) {
-      if (!optional && error.status === 404) throw new Error("This Platform version does not support hosted skills or credits.");
+      if (!optional && read === hosted.workspace && error.status === 404) throw new Error("This Platform version does not support hosted skills or credits.");
       if (!optional || error.status === 401 || error.code === "AGENT_CHANGED") throw error;
       if (current === version && error.status !== 404) hostStatus.textContent = "Hosted work unavailable. Reload to retry.";
       return;
     }
     if (current !== version) return;
+    render(snapshot);
     updateWallet(snapshot.wallet?.available);
-    await render(snapshot);
     if (current !== version || !live) return;
-    hostedView = { revision: snapshot.revision, render };
+    hostedView = { revision: snapshot.revision, wanted: snapshot.revision, read, render };
   }
 
   function watch(resuming = false) {
@@ -835,13 +847,10 @@ export async function mountLive(me, controls) {
           hooks.refresh = () => current === version && refreshHosted(hostedView);
         }
         const order = section === "jobs" ? jobView(key, hooks, approval.signal) : null;
-        let editor, read = 0;
-        await loadHosted(async snapshot => {
+        let editor;
+        await loadHosted(snapshot => {
           if (order) {
-            const attempt = ++read;
-            const row = await hosted.task(key);
-            if (current !== version || attempt !== read) return;
-            order.render(row, snapshot);
+            order.render(snapshot.task, snapshot);
             if (!order.area.isConnected) show("My tasks", order.area);
             return;
           }
@@ -857,7 +866,7 @@ export async function mountLive(me, controls) {
             return show("Hosted skills", editor.area);
           }
           show("Hosted skills", skillsPage(snapshot));
-        }, { live: section !== "skills" || key !== "new" });
+        }, { live: section !== "skills" || key !== "new", read: order ? () => hosted.snapshot(key) : hosted.workspace });
         return;
       }
       const billing = section === "settings" && key === "billing" && isWorkspaceRoute(location.hash);
@@ -934,7 +943,11 @@ export async function mountLive(me, controls) {
     } catch (error) {
       if (current !== version) return;
       if (section === "service" && error.status === 404) show("Service", unavailableService());
-      else if (section === "hosted-request" && [403, 404].includes(error.status)) {
+      else if (section === "hosted-request" && error.status === 503) {
+        show("Review agent request", el("section", "page detail", title("Request temporarily unavailable",
+          "Check this link again before the draft expires. Checking the status won’t send a message."),
+          el("div", "actions", button("Check status", "primary", hooks.reload), link("#tasks", "secondary", "My tasks"))));
+      } else if (section === "hosted-request" && [403, 404].includes(error.status)) {
         show("Request unavailable", el("section", "page detail", title("Request unavailable",
           "Check that you’re signed in with the agent owner’s account, or ask your agent for a new link."), back("#tasks", "My tasks")));
       } else failed(error);

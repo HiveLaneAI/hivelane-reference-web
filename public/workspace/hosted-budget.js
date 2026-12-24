@@ -100,12 +100,22 @@ export function taskBudget(task, { api, errorText, reload }, active) {
     panel.append(link("#credits", "text-link", "View credits"));
   }
 
+  let onUpdate;
   function edit() {
     const save = el("button", "primary", "Save budget");
     const { group, value } = budgetEditor(budget, 0, save);
     const note = status();
     const cancel = button("Cancel", "secondary", () => { form.replaceWith(panel); change.focus(); });
     const form = el("form", "budget-edit", group, el("div", "actions", save, cancel), note);
+    onUpdate = latest => {
+      if (group.disabled || (latest.version === task.version && latest.status === task.status &&
+          JSON.stringify(latest.budget) === JSON.stringify(budget))) return;
+      // Keep the exact selection for comparison. It no longer authorizes a save.
+      group.disabled = save.disabled = true;
+      note.textContent = "This task changed. Review the latest task before editing its budget again.";
+      cancel.textContent = "Review latest task";
+      cancel.onclick = reload;
+    };
     form.onsubmit = async event => {
       event.preventDefault();
       const data = value();
@@ -123,5 +133,5 @@ export function taskBudget(task, { api, errorText, reload }, active) {
     panel.replaceWith(form);
     group.querySelector("input:checked:enabled").focus();
   }
-  return panel;
+  return { panel, update: latest => onUpdate?.(latest) };
 }

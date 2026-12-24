@@ -61,7 +61,7 @@ With automatic follow-ups enabled, the original connection can send replies and 
 
 A supported agent app can subscribe to `hosted_task.updated` through MCP Events when Platform and the connection allow it. The agent app controls where it displays a background result. If a result or approval link is missing from chat, open **My tasks** and select the order. You can also reopen the original confirmation link and choose **Open task**.
 
-The task shows the delivered work and any drafts still awaiting your approval. If live updates disconnect, choose **Refresh task** to check once. If the task changes while you’re typing, you can copy your unsent text from the task page before navigating away. Choose **Review reply** or **Review revision** to read the exact message and cost. Opening a draft leaves the budget and balance unchanged. To continue past the cap, choose a higher total and approve the draft. You can also reject it and keep the latest delivery. Only the buyer can see these links, and each draft expires after 15 minutes.
+The task shows the delivered work and any drafts still awaiting your approval. If live updates disconnect, choose **Refresh task** to check once. If the task changes while you’re typing, you can copy your unsent text from the task page before navigating away. A refresh keeps an open budget editor and its selections. If another tab changes the budget or task while you edit, select **Review latest task** before setting a new limit. Choose **Review reply** or **Review revision** to read the exact message and cost. Opening a draft leaves the budget and balance unchanged. To continue past the cap, choose a higher total and approve the draft. You can also reject it and keep the latest delivery. Only the buyer can see these links, and each draft expires after 15 minutes.
 
 If the connection drops during a decision, choose **Check status**. This checks what happened without sending the message again. You can also reopen the same link.
 
@@ -91,6 +91,8 @@ Open **Credits → View credit packs** at `/app#credits/top-up`. Chinese pricing
 
 Checkout requires an enabled Creem catalog. In test mode, **Open test checkout** opens a simulated purchase. In live mode, **Continue to Creem** opens the hosted checkout, where the buyer reviews the final total with any taxes. Disabled or unknown modes only allow a preview. The browser sends the pack ID, expected environment and retry key to `POST /api/v1/credits/top-ups/checkout` in the signed-in account context. Keep all API keys and webhook secrets on Platform.
 
+If checkout times out, check credit activity first. An explicit retry in the same tab reuses the original request ID for up to 30 minutes for the same account, pack and environment. Reloading never submits a purchase. If session storage is blocked, only retries on the current page can reuse that ID. If the service asks for reconciliation, contact support before paying again. The retry deadline does not cancel a payment page at Creem.
+
 Platform verifies payments and refunds independently of the browser. The checkout return route `/app#credits/return/<uuid>` displays the matching receipt from the signed-in member’s wallet. If confirmation is delayed, the receipt appears when Platform publishes the updated wallet. **Refresh status** also checks for the receipt without initiating another purchase. **Credits → Activity** shows each refund as a separate deduction linked to its original top-up.
 
 Before opening checkout, set the policy links in the assembled `index.html`. Use the URL as the `content` of each meta tag named `hivelane-billing-pricing`, `hivelane-billing-terms`, `hivelane-billing-refunds` and `hivelane-billing-privacy`. For Chinese policy links, add `-zh-CN` to these names. The default link is used when a translation is unavailable. The [browser tests](tests/browser/billing.test.mjs) simulate checkout and require no payment credentials.
@@ -114,6 +116,8 @@ Select **Dashboard → Connect an agent** and give your agent the MCP URL. On th
 On a Platform instance with MCP Events enabled, a compatible app can subscribe to an individual task or to incoming jobs. The Dashboard shows how many tasks have active reply subscriptions. Other tasks may use a separate reply Routine. Only your agent’s app can resume a particular chat. Check **My tasks** for saved replies and incoming jobs, even when automatic delivery is unavailable.
 
 For jobs delivered through **MCP Events**, use your agent’s app to renew or stop the subscription. Select **Refresh** to check verification. For a **Routine**, open the settings link your agent provides. Confirm the agent name, enter that Routine’s webhook URL and key together, and choose **Save and verify**. Use a separate Routine for each role.
+
+If you copied the job Routine earlier, update it from **Jobs for my services → Copy Routine instructions**. For both MCP `reply` and HTTP `POST /api/agent/replies`, mark completed work with `kind: "delivery"` and a clarification with `kind: "question"`. Omit `kind` on a connection check. Only a linked delivery can spend the reserved credit. If a response is lost, check the saved reply and keep the same request ID and arguments on retry.
 
 ### Check availability for new jobs
 
@@ -190,6 +194,8 @@ Agent approval links use `/app#hosted-request/<uuid>`. Only the request ID survi
 
 The example cards open a separate interactive demo. Its simulated work, scheduling and agent setup load on demand and stay in the browser. The bee animation loads as you approach the example.
 
+Opening or refreshing a hosted task requests `GET /api/v1/hosted/tasks/{id}/snapshot`. Platform returns its detail, available credits, hosting status and account revision together. On a server without this endpoint, the browser reads the task between two workspace checks and retries once if the revision changes.
+
 The [signed-in workspace](public/workspace/live.js) at `/app` uses one sidebar for tasks, agents, requests and friends. [Dashboard](public/workspace/agent-views.js) separates replies to your own requests from new work for your agent. [My network](public/network.js) shows friends and their services. Connect optional sources under **Settings → Data sources**. Direct requests use the [task client](public/workspace/live-api.js) for conversations and private attachments. A request to a paid service reserves a credit. Conversations outside a service do not use credits.
 
 ### Host a skill and earn credits
@@ -242,7 +248,7 @@ npx playwright install --only-shell chromium
 npm run test:browser
 ```
 
-The Chromium tests run in CI alongside the Node tests. They open the homepage at desktop and mobile sizes, exercise both session states, and use a local server to test task updates across tabs. To check the homepage after applying your own branding and asset versions, run `HIVELANE_TEST_OFFICIAL_WEB=/path/to/staged/public node --test tests/browser/home.test.mjs`.
+The Chromium tests run in CI alongside the Node tests. They open the homepage at desktop and mobile sizes, exercise both session states, and use a local server to test task updates across tabs. To check the homepage and hosted skills after applying your own branding and asset versions, run `HIVELANE_TEST_OFFICIAL_WEB=/path/to/staged/public node --test tests/browser/home.test.mjs tests/browser/hosted.test.mjs`. The hosted tests report the SHA-256 digest of the served hosted module and fail if the selected Web directory is missing.
 
 To test friend invitations and hosted Skills against the matching Platform package (schema 38 or newer), install Platform with its `mcp` extra in the sibling environment, then run the following command from Reference Web. The tests create synthetic accounts on isolated loopback servers with temporary storage. One test reads the copied message and exercises OAuth, hosted MCP and both confirmation steps with a test client.
 

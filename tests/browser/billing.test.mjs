@@ -199,6 +199,32 @@ test("Creem test checkout pins the owner, retries with one key, and validates th
   assert.equal(sdk(), 0);
 });
 
+test("A tab reload resumes one ambiguous checkout and shows safe review guidance", async t => {
+  const { page, endpoints, action, fits } = await member(t, { width: 350 });
+  endpoints[topUps] = { provider: "creem", enabled: true, environment: "live", packs };
+  const orders = [];
+  await page.route("**/api/v1/credits/top-ups/checkout", route => {
+    const request = route.request();
+    assert.equal(request.headers()["x-hivelane-account"], "owner");
+    orders.push(request.postDataJSON());
+    if (orders.length === 1) return route.abort("timedout");
+    return route.fulfill({ status: 409,
+      json: { detail: "Checkout needs reconciliation. Synthetic private diagnostic." } });
+  });
+  await page.goto("https://web.test/app#credits/top-up/standard");
+  await action("Continue to Creem").click();
+  await page.getByText(/Could not open checkout/).waitFor();
+  await page.reload();
+  await action("Continue to Creem").waitFor();
+  assert.equal(orders.length, 1);
+  await action("Continue to Creem").click();
+  await page.getByText(/credit activity and contact support.*Do not pay again/).waitFor();
+  await fits();
+  assert.doesNotMatch(await page.locator("#view").innerText(), /private diagnostic/);
+  assert.equal(orders.length, 2);
+  assert.deepEqual(orders[0], orders[1]);
+});
+
 test("Each live pack opens its own Creem checkout. Returning without paying keeps the original balance", async t => {
   const { page, endpoints, posts, action, sdk, fits } = await member(t, { width: 350 });
   endpoints["/api/me"].available_credits = 10;

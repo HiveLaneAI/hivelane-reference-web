@@ -1,11 +1,24 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { chromium } from "playwright";
 
-const root = fileURLToPath(new URL("../../public/", import.meta.url));
+const staged = process.env.HIVELANE_TEST_OFFICIAL_WEB;
+const root = staged ?? fileURLToPath(new URL("../../public/", import.meta.url));
+assert.ok(root, "HIVELANE_TEST_OFFICIAL_WEB must point to a built Web directory");
+// Hash the same asset tree as the browser, including the immutable release prefix.
+const entry = readFileSync(resolve(root, "index.html"), "utf8").match(/src="\/assets\/((?:immutable\/[a-f0-9]+\/)?)app\.js"/);
+assert.ok(entry, "Missing Web entry point in index.html");
+const hostedScript = readFileSync(resolve(root, entry[1], "workspace/hosted.js"));
+console.log("Hosted Web", staged ? "staged" : "reference", "hosted.js SHA-256", createHash("sha256").update(hostedScript).digest("hex"));
 const skillId = "dc18d23a-ce3b-4e4e-ae38-2c3b60435a90", taskId = "7518b053-8af2-4ea4-a14a-9655dbdf0ce8";
+
+const snapshotPath = "/api/v1/hosted/tasks/" + taskId + "/snapshot";
+const taskSnapshot = ({ account_id, revision, enabled, wallet, tasks }) =>
+  ({ account_id, revision, enabled, wallet: { available: wallet.available }, task: tasks[0] });
 
 const policy = { version: 2, signup_credits: 100, skill_reward: 0.5, agent_reward: 1, turn_price: 1 };
 
@@ -49,6 +62,7 @@ async function browser(t, width) {
     }
     if (path === "/search") return json({ services });
     if (path === "/workspace") return json(state);
+    if (pathname === snapshotPath && req.method() === "GET") return json(taskSnapshot(state));
     if (pathname === "/api/conversations/events") return route.fulfill({ status: 404 });
     if (path === "/events") {
       const data = { account_id: state.account_id, revision: state.revision };
@@ -907,10 +921,12 @@ for (const width of [1280, 390]) test("Agent request at " + width + "px waits fo
   const text = await review.innerText();
   for (const expected of [row.agent_name, "@member", row.seller_name, row.title, row.runtime.model, row.runtime.harness,
     "self-reported", row.client_name, row.connection_ref, "across chats using this connection",
-    "model provider", "1 credit per delivery", "Expires", "releases the reservation", "read this task’s history", "accept a delivery",
+    "1 credit per delivery", "Expires", "releases the reservation", "read this task’s history", "accept a delivery",
     "cancel the task", "post, edit or withdraw your public review", "Each new paid message needs your approval."]) {
     assert.ok(text.includes(expected), expected);
   }
+  // Operators can name the provider and enumerate the information sent to it.
+  assert.match(text, /model provider receives the context|sends this provider .*task messages/);
   assert.equal(await review.locator(".host-copy").textContent(), row.body);
   assert.equal(await review.getByRole("link", { name: "View skill" }).getAttribute("href"), "#service/hosted-" + skillId);
   await fits();
@@ -1272,6 +1288,7 @@ test("A buyer can refresh a disconnected task once without discarding a reply or
   state.wallet.available = 98;
   await page.route("**/api/v1/hosted/events", route => route.fulfill({ status: 503 }));
   const reads = [];
+  await page.route("**" + snapshotPath, route => route.fulfill({ status: 404 }));
   await page.route("**/api/v1/hosted/tasks/" + taskId, route => {
     reads.push([route.request().method(), route.request().headers()["x-hivelane-account"]]);
     return route.fulfill({ json: state.tasks[0] });
@@ -1307,10 +1324,10 @@ test("A delayed manual task read cannot reopen an old page or replace another ta
   await go("jobs/" + taskId);
   await wait("Ready to review");
   const gate = Promise.withResolvers();
-  const api = "/api/v1/hosted/tasks/" + taskId;
+  const api = snapshotPath;
   await page.route("**" + api, async route => {
     await gate.promise;
-    await route.fulfill({ json: { ...state.tasks[0], title: "Discarded" } });
+    await route.fulfill({ json: { ...taskSnapshot(state), task: { ...state.tasks[0], title: "Discarded" } } });
   });
   const response = page.waitForResponse("**" + api);
   const read = page.waitForRequest("**" + api);
@@ -1333,9 +1350,9 @@ test("Manual refresh respects account changes and leaves a failed read retryable
   await go("jobs/" + taskId);
   await wait("Ready to review");
   let reads = 0;
-  await page.route("**/api/v1/hosted/tasks/" + taskId, route => ++reads === 1
+  await page.route("**" + snapshotPath, route => ++reads === 1
     ? route.fulfill({ status: 503 })
-    : route.fulfill({ json: { ...taskWithBudget(), account_id: "different", title: "Private" } }));
+    : route.fulfill({ json: { ...taskSnapshot(state), task: { ...taskWithBudget(), account_id: "different", title: "Private" } } }));
   await click("Edit budget");
   await click("Refresh task");
   await wait("Finish editing or saving before refreshing.");
@@ -1348,6 +1365,243 @@ test("Manual refresh respects account changes and leaves a failed read retryable
   await wait("Your session changed");
   assert.equal(await page.getByText("Private").count(), 0);
   assert.equal(reads, 2);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("A job opens and refreshes without downloading workspace history", async t => {
+  const { page, go, state, wait, click, errors, requests } = await browser(t, 1280);
+  state.tasks = [taskWithBudget()];
+  state.wallet.available = 99;
+  await page.route("**/api/v1/hosted/events", route => route.fulfill({ status: 503 }));
+  const reads = [];
+  page.on("request", req => {
+    const { pathname } = new URL(req.url());
+    if (pathname.startsWith("/api/v1/hosted/") && !pathname.endsWith("/events")) reads.push(pathname);
+  });
+  await go("jobs/" + taskId);
+  await wait("Ready to review");
+  state.wallet.available = 98;
+  state.revision++;
+  state.tasks[0].title = "Updated task";
+  await click("Refresh task");
+  await wait("Task checked.");
+  await wait("Updated task");
+  assert.equal(await page.locator(".credit-amount").textContent(), "98");
+  assert.deepEqual(reads, [snapshotPath, snapshotPath]);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+function hostedEvent(route, revision, available) {
+  const payload = { account_id: "owner", revision, available_credits: available };
+  return route.fulfill({ contentType: "text/event-stream", body: "data: " + JSON.stringify(payload) + "\n\n" });
+}
+
+test("A manual check joins the live task read and commits the balance only with its result", async t => {
+  const { page, go, state, wait, click, errors, requests, fits } = await browser(t, 320);
+  state.tasks = [taskWithBudget()];
+  state.wallet.available = 97;
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  await page.route("**/api/v1/hosted/events", route => hostedEvent(route, 2, 0));
+  let reads = 0;
+  await page.route("**" + snapshotPath, async route => {
+    if (++reads === 1) return route.fulfill({ json: taskSnapshot(state) });
+    if (reads > 2) return route.fulfill({ status: 503 });
+    started.resolve();
+    await release.promise;
+    return route.fulfill({ json: { ...taskSnapshot(state), revision: 2, wallet: { available: 0 },
+      task: { ...state.tasks[0], title: "Latest revision" } } });
+  });
+  await go("jobs/" + taskId);
+  await started.promise;
+  await click("Refresh task");
+  assert.equal(await page.locator(".credit-amount").textContent(), "97");
+  release.resolve();
+  await wait("Task checked.");
+  await wait("Latest revision");
+  assert.equal(await page.locator(".credit-amount").textContent(), "0");
+  assert.equal(reads, 2);
+  await fits();
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("A stale manual response cannot roll back a newer live revision or enable a paid reply", async t => {
+  const { page, go, state, wait, click, requests, errors } = await browser(t, 1280);
+  state.tasks = [{ ...taskWithBudget(), status: "needs_input", budget: defaultBudget() }];
+  state.wallet.available = 97;
+  const event = Promise.withResolvers(), read = Promise.withResolvers(), release = Promise.withResolvers();
+  let reads = 0, concurrent = false, delayed = false;
+  await page.route("**/api/v1/hosted/events", async route => {
+    await event.promise;
+    await hostedEvent(route, 2, 0);
+  });
+  await page.route("**" + snapshotPath, async route => {
+    if (++reads === 1) return route.fulfill({ json: taskSnapshot(state) });
+    if (reads === 2) {
+      delayed = true;
+      read.resolve();
+      await release.promise;
+      delayed = false;
+      return route.fulfill({ json: { ...taskSnapshot(state), revision: 1, wallet: { available: 1 },
+        task: { ...state.tasks[0], title: "Stale revision" } } });
+    }
+    concurrent ||= delayed;
+    return route.fulfill({ json: { ...taskSnapshot(state), revision: 2, wallet: { available: 0 },
+      task: { ...state.tasks[0], title: "Current question" } } });
+  });
+  await go("jobs/" + taskId);
+  await click("Refresh task");
+  await read.promise;
+  const stream = page.waitForResponse("**/api/v1/hosted/events");
+  event.resolve();
+  await (await stream).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  release.resolve();
+  await wait("Task checked.");
+  await wait("Current question");
+  assert.equal(concurrent, false);
+  assert.equal(reads, 3);
+  assert.equal(await page.locator(".credit-amount").textContent(), "0");
+  assert.ok(await page.getByRole("button", { name: "Reply & reserve 1 credit" }).isDisabled());
+  assert.equal(await page.getByText("Stale revision").count(), 0);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("A failed live snapshot leaves the displayed revision retryable after reconnect", async t => {
+  const { page, go, state, wait, requests, errors } = await browser(t, 1280);
+  state.tasks = [taskWithBudget()];
+  state.wallet.available = 97;
+  const retry = Promise.withResolvers();
+  let streams = 0, reads = 0;
+  await page.route("**/api/v1/hosted/events", async route => {
+    if (++streams > 1) await retry.promise;
+    return hostedEvent(route, 2, 3);
+  });
+  await page.route("**" + snapshotPath, route => {
+    if (++reads === 1) return route.fulfill({ json: taskSnapshot(state) });
+    if (reads === 2) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: { ...taskSnapshot(state), revision: 2, wallet: { available: 3 },
+      task: { ...state.tasks[0], title: "Recovered revision" } } });
+  });
+  await go("jobs/" + taskId);
+  await wait("Hosted work · Reconnecting…");
+  await wait("Checkout review");
+  assert.equal(await page.locator(".credit-amount").textContent(), "97");
+  retry.resolve();
+  await wait("Recovered revision");
+  assert.equal(reads, 3);
+  assert.equal(await page.locator(".credit-amount").textContent(), "3");
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+async function delayedRefresh(page, click, state) {
+  await page.getByRole("button", { name: "Refresh task" }).waitFor();
+  const gate = Promise.withResolvers();
+  await page.route("**" + snapshotPath, async route => {
+    await gate.promise;
+    return route.fulfill({ json: taskSnapshot(state) });
+  }, { times: 1 });
+  const read = page.waitForRequest("**" + snapshotPath);
+  await click("Refresh task");
+  await read;
+  return gate.resolve;
+}
+
+for (const width of [1280, 320]) test("Budget edits begun during a delayed refresh survive at " + width + "px", async t => {
+  const { page, go, wait, click, state, requests, errors, fits } = await browser(t, width);
+  state.tasks = [taskWithBudget()];
+  state.wallet.available = 97;
+  await page.route("**/api/v1/hosted/events", route => route.fulfill({ status: 503 }));
+  await go("jobs/" + taskId);
+  const finish = await delayedRefresh(page, click, state);
+  await click("Edit budget");
+  const group = page.getByRole("group", { name: "Task budget" });
+  await group.getByLabel("5 credits").check();
+  await group.getByRole("checkbox").uncheck();
+  state.wallet.available = 0;
+  state.revision++;
+  finish();
+  await wait("Task checked.");
+  assert.equal(await page.locator(".budget-edit").count(), 1);
+  assert.ok(await group.getByLabel("5 credits").isChecked());
+  assert.ok(!await group.getByRole("checkbox").isChecked());
+  assert.ok(await page.getByRole("button", { name: "Save budget" }).isEnabled());
+  assert.equal(await page.locator(".credit-amount").textContent(), "0");
+  await fits();
+  await click("Cancel");
+
+  const changed = await delayedRefresh(page, click, state);
+  await click("Edit budget");
+  await group.getByLabel("Custom").check();
+  await group.getByLabel("Total credits").fill("8");
+  state.tasks[0].budget = { ...defaultBudget(), limit: 7, version: 3, spent: 3, remaining: 4 };
+  state.revision++;
+  changed();
+  await wait("Task checked.");
+  assert.equal(await group.getByLabel("Total credits").inputValue(), "8");
+  assert.ok(await page.getByRole("button", { name: "Save budget" }).isDisabled());
+  await fits();
+  await click("Review latest task");
+  await wait("4 of 7 credits left");
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("A delayed refresh during a failed reply keeps the text and error on the task", async t => {
+  const { page, go, wait, click, state, requests, errors, fits } = await browser(t, 320);
+  state.tasks = [{ ...taskWithBudget(), status: "needs_input", budget: defaultBudget() }];
+  state.wallet.available = 97;
+  await page.route("**/api/v1/hosted/events", route => route.fulfill({ status: 503 }));
+  await go("jobs/" + taskId);
+  const finish = await delayedRefresh(page, click, state);
+  await page.getByLabel("Your reply").fill("Keep these details");
+  const sending = Promise.withResolvers(), fail = Promise.withResolvers(), writes = [];
+  await page.route("**/api/v1/hosted/tasks/" + taskId, async route => {
+    writes.push(route.request().postDataJSON());
+    sending.resolve();
+    await fail.promise;
+    return route.fulfill({ status: 503 });
+  });
+  await click("Reply & reserve 1 credit");
+  await sending.promise;
+  Object.assign(state.tasks[0], { status: "accepted", title: "New state", version: 10 });
+  state.revision++;
+  state.wallet.available--;
+  finish();
+  await wait("New state");
+  fail.resolve();
+  await wait("Hivelane could not complete the request. Try again.");
+  assert.equal(await page.getByLabel("Your reply").inputValue(), "Keep these details");
+  assert.equal(await page.getByRole("button", { name: "Reply & reserve 1 credit" }).count(), 0);
+  await fits();
+  await click("Review latest task");
+  await wait("In progress");
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].body, "Keep these details");
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("A temporarily unavailable approval link is read again before any decision", async t => {
+  const { page, go, wait, click, requests, errors } = await browser(t, 320);
+  const calls = [];
+  await page.route("**" + approvalApi, route => {
+    calls.push(route.request().method());
+    if (calls.length === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: pending() });
+  });
+  await go(approvalRoute);
+  await page.locator("#view h1").waitFor();
+  assert.equal(await page.locator("#view h1").textContent(), "Request temporarily unavailable");
+  assert.equal(await page.locator(".host-copy").count(), 0);
+  assert.equal(await page.getByRole("button", { name: approvalLabel }).count(), 0);
+  await click("Check status");
+  await wait(approvalLabel);
+  assert.deepEqual(calls, ["GET", "GET"]);
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
 });
