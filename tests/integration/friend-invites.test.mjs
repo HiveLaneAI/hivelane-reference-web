@@ -173,7 +173,15 @@ test("Real owner sessions use a share link and a code without auto-adding anyone
   await river.locator("#friends-requests").click();
   await button(river, "Accept").waitFor();
   await inspect(river, "06-received-desktop");
-  await button(river, "Accept").click();
+  // The pending row already links to Maya. Wait for the server to commit
+  // acceptance before testing the stale tab's pending-only cancellation.
+  const [acceptance] = await Promise.all([
+    river.waitForResponse(res => res.request().method() === "POST"
+      && /^\/api\/account\/contacts\/[^/]+\/accept$/.test(new URL(res.url()).pathname)),
+    button(river, "Accept").click(),
+  ]);
+  assert.equal(acceptance.status(), 204);
+  await counts(river, 1, 0, 0);
   await river.locator('#contacts-list a[href="#network/member/maya"]').waitFor();
   await staleCancel(maya);
   await maya.getByText("View friend", { exact: true }).waitFor();
