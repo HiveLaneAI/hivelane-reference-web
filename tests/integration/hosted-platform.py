@@ -41,6 +41,7 @@ with socket.socket() as sock, ThreadingHTTPServer(("127.0.0.1", 0), Model) as pe
             data_dir=Path(argv[1]),
             web_dir=Path(argv[2]),
             site_origin=origin,
+            mcp_public_url=origin,
             password_signup_enabled=True,
             hosted_skill_key=Fernet.generate_key().decode(),
             hosted_model="fixture",

@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { chromium, request } from "playwright";
 
 // Intercept the OAuth redirect in the browser, without opening another socket.
-const callback = "http://127.0.0.1:8976/finish";
+export const callback = "http://127.0.0.1:8976/finish";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 
 async function register(page, username) {
@@ -78,7 +78,7 @@ function checkedClient(api, { resource, privateLink, ref }) {
   return { get: url => send("get", url), post: (url, options) => send("post", url, options) };
 }
 
-async function connect(client, page, resource) {
+export async function connectRequester(client, page, resource, clientName = "Invite onboarding") {
   const challenge = await client.post(resource, { data: { jsonrpc: "2.0", id: 1, method: "tools/list" } });
   assert.equal(challenge.status(), 401);
   assert.ok(challenge.headers()["www-authenticate"].includes("/.well-known/oauth-protected-resource/mcp"));
@@ -91,7 +91,7 @@ async function connect(client, page, resource) {
   assert.equal(metadata.token_endpoint, origin + "/token");
   const scope = "hivelane:discover hivelane:messages";
   const registration = await client.post(metadata.registration_endpoint, { data: {
-    redirect_uris: [callback], client_name: "Invite onboarding", scope,
+    redirect_uris: [callback], client_name: clientName, scope,
     grant_types: ["authorization_code", "refresh_token"], token_endpoint_auth_method: "none",
   } });
   assert.equal(registration.status(), 201);
@@ -140,28 +140,33 @@ async function unchangedGrant(page, grant) {
   assert.ok(isDeepStrictEqual(connections, grant.connections), "Preview must not verify identity or change setup");
 }
 
-async function preview(client, { resource, privateLink, link, code }, grant, codeOnly = false) {
+export async function openMCP(client, resource, grant, name) {
   const headers = { Authorization: "Bearer " + grant.access_token, Accept: "application/json, text/event-stream" };
   let id = 0;
   async function call(method, params) {
     const reply = await client.post(resource, { headers, data: { jsonrpc: "2.0", id: ++id, method, params } });
     assert.equal(reply.status(), 200, method);
     const message = await reply.json();
-    assert.ok(message.id === id && message.result && !message.result.isError, method);
+    assert.ok(message.id === id && message.result && !message.result.isError, params.name || method);
     return message.result;
   }
   const hello = await call("initialize", {
     protocolVersion: "2025-11-25", capabilities: {},
-    clientInfo: { name: "Invitation test", version: "1" },
+    clientInfo: { name, version: "1" },
   });
-  assert.ok(hello.capabilities.tools && /preview_friend_invite first/i.test(hello.instructions) &&
-    /(?:entire|full|original|complete)[^.]*link[^.]*fragment[^.]*as code/i.test(hello.instructions),
-    "Initialization must direct a new client to preview the entire link, including its fragment, first");
   headers["MCP-Protocol-Version"] = hello.protocolVersion;
   const ready = await client.post(resource, {
     headers, data: { jsonrpc: "2.0", method: "notifications/initialized" },
   });
   assert.equal(ready.status(), 202);
+  return { hello, call };
+}
+
+async function preview(client, { resource, privateLink, link, code }, grant, codeOnly = false) {
+  const { hello, call } = await openMCP(client, resource, grant, "Invitation test");
+  assert.ok(hello.capabilities.tools && /preview_friend_invite first/i.test(hello.instructions) &&
+    /(?:entire|full|original|complete)[^.]*link[^.]*fragment[^.]*as code/i.test(hello.instructions),
+    "Initialization must direct a new client to preview the entire link, including its fragment, first");
   const { tools } = await call("tools/list", {});
   const tool = tools.find(tool => tool.name === "preview_friend_invite");
   assert.equal(tool.annotations?.readOnlyHint, true);
@@ -225,7 +230,7 @@ async function onboard(t, origin, resumeTab) {
     invitation.ref));
   if (!resumeTab) await guest.close();
   const auth = await newOwner(resumeTab ? guest.context() : undefined);
-  const grant = await connect(client, auth, invitation.resource);
+  const grant = await connectRequester(client, auth, invitation.resource);
   const maya = resumeTab ? guest : auth;
   if (resumeTab) {
     // The host ended its turn before consent. No MCP preview or extra navigation.

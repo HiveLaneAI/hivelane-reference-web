@@ -182,3 +182,26 @@
 .skill-audience label input[type=radio] {margin:0 0 0 auto;width:18px;height:18px;flex:none;accent-color:var(--deep)}
 .skill-audience p {margin-top:14px;background:#edf2ed;border-radius:12px;color:#3b574d;font-size:13px;padding:13px 16px}
 .host-card .service-facts,.host-card .skill-runtime {margin:0}
+
+/* Member approval of a single message prepared by an agent connection. */
+.host-approval .host-card { gap:10px }
+.host-approval .host-card .hint { margin:0 }
+.host-approval .host-card .fine { margin-top:-6px }
+.host-approval>.host-header { margin:19px 0 6px }
+.host-approval>.host-header span { color:var(--muted);font-size:13px }
+.host-access { display:grid;gap:6px;margin-top:17px;padding:16px 18px;background:var(--sage);border-radius:13px }
+.host-access h2 { font-size:15px }
+.host-access :is(p,strong) { font-size:13px;color:var(--deep) }
+.host-connection { display:flex;flex-wrap:wrap;gap:2px 16px;font-size:12px;color:var(--deep) }
+.host-connection :is(bdi,code) { font-size:13px;font-weight:550 }
+@media(max-width:540px){
+  .host-approval { padding-top:12px }
+  .host-approval .host-card { gap:8px;margin-top:12px }
+  .host-approval .host-access { margin-top:12px;padding:14px 15px }
+  .host-approval .heading { margin-bottom:16px }
+  .host-approval .heading h1 { font-size:23px }
+  .host-approval .host-header { gap:4px 10px }
+  .host-approval .host-header h2 { flex-basis:145px }
+  .host-approval .host-header .text-link { min-height:34px }
+  .host-approval .actions button { flex:auto;min-height:44px }
+}

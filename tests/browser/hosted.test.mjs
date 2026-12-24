@@ -38,6 +38,7 @@ async function browser(t, width) {
     const { pathname } = new URL(req.url());
     const json = json => route.fulfill({ json });
     if (api[pathname]) return json(api[pathname]);
+    if (pathname === "/") return route.fulfill({ path: resolve(root, "landing.html") });
     if (["/app", "/sign-in"].includes(pathname) || pathname.startsWith("/assets/")) {
       return route.fulfill({ path: resolve(root, !pathname.startsWith("/assets/") ? "index.html" : pathname.slice(8)) });
     }
@@ -861,5 +862,140 @@ test("A changed audience clears a stale request and an unreadable review feed do
   await wait("This service is no longer available.");
   assert.doesNotMatch(await page.locator("#view").innerText(), /Inside audio|Lin|request|Demo runner/);
   assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+const approvalId = "c3359cb5-2094-49e0-a6bb-e364656469bf";
+const approvalRoute = "hosted-request/" + approvalId;
+const approvalApi = "/api/v1/hosted/requests/" + approvalId;
+const approvalLabel = "Approve & reserve 1 credit";
+const pending = () => ({
+  account_id: "owner", request_id: approvalId, status: "pending", action: "request",
+  service_id: skillId, title: "Check a checkout flow", seller_name: "Lin", task_id: null,
+  client_name: "Example app", connection_ref: "abcde12345",
+  agent_name: "Research assistant", body: "Look for duplicate charges.\nSuggest one fix and explain how to test it.",
+  price: 1, expires_at: Math.floor(Date.now() / 1000) + 600,
+  runtime: { model: "Example model", harness: "Example harness" },
+});
+
+for (const width of [1280, 390]) test("Agent request at " + width + "px waits for the owner after sign-in", async t => {
+  const { page, errors, requests, state, api, click, wait, fits } = await browser(t, width);
+  api["/api/auth/session"] = { authenticated: false };
+  api["/api/auth/login"] = { authenticated: true };
+  const row = pending(), calls = [];
+  await page.route("**" + approvalApi, route => {
+    const request = route.request();
+    calls.push(request.postDataJSON());
+    if (request.method() === "POST") {
+      state.tasks.push({ id: taskId, version: 1, account_id: "owner", title: row.title, side: "buy",
+        peer: "Lin", price: 1, status: "requested", messages: [{ role: "buyer", body: row.body }] });
+      Object.assign(row, { task_id: taskId, body: "", status: "approved" });
+    }
+    return route.fulfill({ json: row });
+  });
+  await page.goto(width === 390 ? "https://web.test/#" + approvalRoute : "https://web.test/app#" + approvalRoute);
+  await page.getByText(/Signing in won’t send/).waitFor();
+  assert.deepEqual(calls, []);
+  await page.locator("#login-form input[name=username]").fill("member");
+  await page.locator("#login-form input[name=password]").fill("synthetic-password");
+  api["/api/auth/session"].authenticated = true;
+  await click("Sign in");
+  await wait(approvalLabel);
+  assert.equal(page.url(), "https://web.test/app#" + approvalRoute);
+  assert.deepEqual(calls, [null]);
+  const review = page.locator(".host-approval");
+  const text = await review.innerText();
+  for (const expected of [row.agent_name, "@member", row.seller_name, row.title, row.runtime.model, row.runtime.harness,
+    "self-reported", row.client_name, row.connection_ref, "across chats using this connection",
+    "model provider", "1 credit per delivery", "Expires", "releases the reservation", "read this task’s history", "accept a delivery",
+    "cancel the task", "post, edit or withdraw your public review", "Each new paid message needs your approval."]) {
+    assert.ok(text.includes(expected), expected);
+  }
+  assert.equal(await review.locator(".host-copy").textContent(), row.body);
+  assert.equal(await review.getByRole("link", { name: "View skill" }).getAttribute("href"), "#service/hosted-" + skillId);
+  await fits();
+  if (process.env.HIVELANE_TEST_SCREENSHOTS) {
+    await page.screenshot({ path: resolve(process.env.HIVELANE_TEST_SCREENSHOTS, "hosted-request-" + width + ".png") });
+  }
+  await review.locator("button").first().evaluate(approve => {
+    approve.click();
+    approve.click();
+    approve.nextElementSibling.click();
+  });
+  await wait("Message sent");
+  await page.reload();
+  await wait("Message sent");
+  assert.equal(await page.locator("#view button").count(), 0);
+  await page.getByRole("link", { name: "Open task" }).click();
+  await wait("Awaiting approval");
+  assert.equal(new URL(page.url()).hash, "#jobs/" + taskId);
+  assert.deepEqual(calls, [null, { action: "approve" }, null]);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("Reply and revision approvals expire, reject or detect a session change without sending a draft", async t => {
+  const { page, api, go, wait, click, errors, fits } = await browser(t, 320);
+  const row = { ...pending(), action: "reply", task_id: taskId, runtime: {}, client_name: null,
+    connection_ref: null, body: "<img src=private>" + "A".repeat(240) };
+  api[approvalApi] = row;
+  await page.clock.install();
+  await go(approvalRoute);
+  await wait("Review a reply");
+  assert.equal(await page.locator(".host-copy img").count(), 0);
+  assert.equal(await page.locator(".host-copy").textContent(), row.body);
+  assert.equal(await page.getByText("Not listed", { exact: true }).count(), 2);
+  assert.equal(await page.getByRole("link", { name: "View task" }).getAttribute("href"), "#jobs/" + taskId);
+  await fits();
+  api[approvalApi] = { ...row, status: "expired", body: "" };
+  await page.clock.fastForward(601000);
+  await wait("Request expired");
+  assert.equal(await page.locator("#view button,.host-copy").count(), 0);
+
+  Object.assign(row, { action: "revise", expires_at: row.expires_at + 600 });
+  const decisions = [];
+  await page.route("**" + approvalApi, route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: row });
+    decisions.push(route.request().postDataJSON());
+    if (decisions.length > 1) return route.fulfill({ status: 409, json: { detail: "Account changed. Reload before continuing." } });
+    return route.fulfill({ json: { ...row, status: "rejected", body: "" } });
+  });
+  await page.reload();
+  await wait("Review a revision request");
+  await click("Reject");
+  await wait("Request rejected");
+  assert.equal(await page.locator("#view button,.host-copy").count(), 0);
+  await page.reload();
+  await click(approvalLabel);
+  await wait("Your session changed");
+  assert.equal(await page.locator(".host-approval").count(), 0);
+  assert.deepEqual(decisions, [{ action: "reject" }, { action: "approve" }]);
+  assert.deepEqual(errors, []);
+});
+
+test("An ambiguous decision only offers a fresh read and returning to a stale tab rechecks the request", async t => {
+  const { page, go, click, wait, errors } = await browser(t, 390);
+  const row = pending(), calls = [];
+  await page.route("**" + approvalApi, route => {
+    calls.push(route.request().method());
+    if (route.request().method() === "POST") {
+      Object.assign(row, { status: "approved", task_id: taskId, body: "" });
+      return route.abort();
+    }
+    return route.fulfill({ json: row });
+  });
+  await go(approvalRoute);
+  await click(approvalLabel);
+  await wait("Check status");
+  assert.equal(await page.getByRole("button", { name: approvalLabel }).count(), 0);
+  await click("Check status");
+  await wait("Message sent");
+  Object.assign(row, pending());
+  await page.reload();
+  await wait(approvalLabel);
+  Object.assign(row, { status: "rejected", body: "" });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await wait("Request rejected");
+  assert.deepEqual(calls, ["GET", "POST", "GET", "GET", "GET"]);
   assert.deepEqual(errors, []);
 });

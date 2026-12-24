@@ -66,13 +66,14 @@ test("Follow only the hosted checkout URL formats verified by Platform", () => {
 });
 
 test("Hosted deep links survive authentication, without message or callback parameters", () => {
-  for (const path of ["skills", "skills/new", "skills/" + id, "jobs/" + id, "credits", "credits/" + id,
+  for (const path of ["skills", "skills/new", "skills/" + id, "jobs/" + id, "hosted-request/" + id, "credits", "credits/" + id,
     "credits/return/" + id, "credits/top-up", "credits/top-up/standard", "credits/top-up/zh-CN", "credits/top-up/zh-CN/plus", "credits/top-up/starter"]) {
     assert.ok(isWorkspaceRoute("#" + path));
     assert.equal(workspaceReturn("#workspace/" + path), "/#" + path);
     assert.equal(workspaceReturn("#workspace/" + path + "?next=other"), null);
   }
   for (const path of ["jobs/.", "skills/../me", "jobs/abc%2Fdef", "credits/https://example.org",
+    "hosted-request", "hosted-request/invalid", "hosted-request/" + id + "/approve", "hosted-request/" + id + "?action=approve",
     "credits/return", "credits/return/other", "credits/return/" + id + "/other", "credits/return/" + id + "?paid=1",
     "credits/top-up/invalid", "credits/top-up/zh-CN/../plus", "credits/top-up/standard?amount=1", "credits/top-up/plus/checkout"]) {
     assert.equal(isWorkspaceRoute("#" + path), false);
@@ -127,6 +128,31 @@ test("Ignore private task data and wallet snapshots after an account switch", as
   await assert.rejects(api.workspace(), { code: "AGENT_CHANGED" });
   await assert.rejects(api.task(id), { code: "AGENT_CHANGED" });
   await assert.rejects(api.submit(id, { action: "approve" }), { code: "AGENT_CHANGED" });
+  await assert.rejects(api.approval(id), { code: "AGENT_CHANGED" });
+  await assert.rejects(api.approval(id, "approve"), { code: "AGENT_CHANGED" });
+});
+
+test("Agent request reads and decisions pin the owner and the original draft ID", async t => {
+  const api = hostedSession(owner);
+  const calls = [];
+  let request_id = id;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "/api/v1/hosted/requests/" + id);
+    assert.equal(options.credentials, "same-origin");
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.headers["X-Hivelane-Account"], owner);
+    assert.equal(options.headers["X-Hivelane-Client"], "browser");
+    assert.equal(options.headers["X-Hivelane-Actor"], undefined);
+    calls.push([options.method, options.body && JSON.parse(options.body)]);
+    return Response.json({ account_id: owner, request_id });
+  });
+  await api.approval(id);
+  await api.approval(id, "approve");
+  await api.approval(id, "reject");
+  assert.deepEqual(calls, [["GET", undefined], ["POST", { action: "approve" }], ["POST", { action: "reject" }]]);
+  request_id = "other";
+  await assert.rejects(api.approval(id), /doesn’t match/);
+  await assert.rejects(api.approval(id, "approve"), /doesn’t match/);
 });
 
 test("Receipts use the actual amount, including zero, and preserve legacy settlement terms", async () => {

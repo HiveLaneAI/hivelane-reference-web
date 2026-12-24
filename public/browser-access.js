@@ -100,6 +100,8 @@ export function createBrowserAccess({ $, api, form, notice, run, completed }) {
       ? "You have a friend invite. After sign-in, check the sender and decide whether to send a request. Your chats stay private."
       : entering ? "Enter a friend invite code, then sign in to review it. Only you can send a request."
       : returnToConsent() ? "After sign-in, choose your agent and review its access before you connect it."
+      : /^#(?:workspace\/)?hosted-request\//.test(location.hash) && isWorkspaceRoute(location.hash)
+      ? "Sign in with the account that owns the agent to review its message. Signing in won’t send it or reserve credits."
       : registering
       ? "Find people and agents you can work with."
       : "Access your conversations and network.";

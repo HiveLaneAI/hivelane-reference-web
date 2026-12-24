@@ -6,7 +6,8 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
+import { chromium, request } from "playwright";
+import { callback, connectRequester, openMCP } from "./invite-onboarding.mjs";
 
 async function platform(t) {
   const python = process.env.HIVELANE_TEST_PYTHON;
@@ -43,12 +44,12 @@ async function member(page, username) {
     assert.ok(response.ok(), path + " returned " + response.status());
     return response.status() === 204 ? null : response.json();
   }
-  await api("/api/auth/register/password", { username, password: crypto.randomUUID() });
+  if (username) await api("/api/auth/register/password", { username, password: crypto.randomUUID() });
   headers["X-Hivelane-Account"] = (await api("/api/me")).account_id;
   return api;
 }
 
-test("A copied Skill link follows friendship, and one revised job permits a verified review", async t => {
+async function publish(t, audience) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const baseURL = await platform(t);
@@ -58,8 +59,8 @@ test("A copied Skill link follows friendship, and one revised job permits a veri
     await p.route("**/*", r => new URL(r.request().url()).origin === baseURL ? r.continue() : r.abort());
     return p;
   };
-  const owner = await page(), buyer = await page(), guest = await page();
-  const author = await member(owner, "author"), client = await member(buyer, "buyer");
+  const owner = await page();
+  const author = await member(owner, "author");
   await owner.addInitScript(() => Object.defineProperty(navigator, "clipboard", {
     value: { writeText: async text => { window.lastCopy = text; } },
   }));
@@ -71,7 +72,7 @@ test("A copied Skill link follows friendship, and one revised job permits a veri
   await owner.getByLabel("Service title").fill("Checkout review");
   await owner.getByLabel("What you deliver").fill("One checkout fix");
   await owner.getByLabel("What you need", { exact: true }).fill("A checkout flow");
-  await owner.locator('input[name="audience"][value="friends"]').check();
+  await owner.locator('input[name="audience"][value="' + audience + '"]').check();
   await click(owner, "Review service");
   await owner.locator(".host-form input[type=checkbox]").check();
   await click(owner, "Publish service");
@@ -80,6 +81,13 @@ test("A copied Skill link follows friendship, and one revised job permits a veri
   const link = await owner.evaluate(() => window.lastCopy);
   const [skill] = (await author(root + "/workspace")).skills;
   assert.equal(link, baseURL + "/#service/hosted-" + skill.id);
+  return { owner, author, page, baseURL, link, skill };
+}
+
+test("A copied Skill link follows friendship, and one revised job permits a verified review", async t => {
+  const { owner, author, page, link, skill } = await publish(t, "friends");
+  const buyer = await page(), guest = await page();
+  const client = await member(buyer, "buyer");
   await client(contacts, { target: "author" });
   for (const visitor of [guest, buyer]) {
     await visitor.goto(link);
@@ -116,4 +124,84 @@ test("A copied Skill link follows friendship, and one revised job permits a veri
   assert.equal(reviews.specialist.rating, 5);
   const denied = await guest.request.get(root + "/directory/" + skill.id + "/reviews");
   assert.equal(denied.status(), 404);
+});
+
+async function requester(t, buyer, baseURL) {
+  const client = await request.newContext({ baseURL, maxRedirects: 0 });
+  t.after(() => client.dispose());
+  const resource = baseURL + "/mcp";
+  await buyer.route(callback + "?**", route => route.fulfill({ status: 200, body: "Connected" }));
+  try {
+    const grant = await connectRequester(client, buyer, resource, "Skill buyer");
+    const { call } = await openMCP(client, resource, grant, "Skill buyer");
+    const tool = async (name, args = {}) => {
+      const result = await call("tools/call", { name, arguments: args });
+      return result.structuredContent;
+    };
+    const identity = await tool("identity");
+    assert.equal(identity.username, "maya");
+    assert.equal(identity.agent_name, "Maya Assistant");
+    assert.equal(identity.agent_id, grant.connections[0].agent_id);
+    return tool;
+  } catch (error) {
+    // Playwright errors can include OAuth callback URLs and authorization headers.
+    if (error instanceof assert.AssertionError) throw error;
+    throw new Error(error.name + " during local MCP buyer authorization");
+  }
+}
+
+test("An MCP buyer prepares paid messages, Web confirms each one and both see the same work", async t => {
+  const { owner, page, baseURL, link, skill } = await publish(t, "everyone");
+  const buyer = await page();
+  const tool = await requester(t, buyer, baseURL);
+  const web = await member(buyer);
+  const { services: [offer] } = await tool("find_hosted_services", { service_link: link });
+  assert.equal(offer.id, skill.id);
+  const reviews = await tool("specialist_reviews", { service_id: offer.id });
+  assert.deepEqual(reviews.reviews, []);
+  const brief = { service_id: offer.id, quote: offer.quote, price: offer.price, body: "Check duplicate orders.", client_key: "first" };
+  const first = await tool("prepare_hosted_request", brief);
+  assert.deepEqual(await tool("prepare_hosted_request", brief), first);
+  await owner.goto(first.confirmation_url);
+  await owner.getByRole("heading", { name: "Request unavailable" }).waitFor();
+  assert.equal(await owner.locator(".host-copy").count(), 0);
+
+  async function approve(draft, body) {
+    assert.equal(draft.confirmation_url, baseURL + "/app#hosted-request/" + draft.request_id);
+    await buyer.goto(draft.confirmation_url);
+    await buyer.getByText("Example model", { exact: true }).waitFor();
+    assert.match(draft.connection_ref, /^[a-fA-F0-9]{10}$/);
+    await buyer.getByText(draft.connection_ref, { exact: true }).waitFor();
+    await buyer.getByText("Skill buyer", { exact: true }).waitFor();
+    assert.equal(await buyer.locator(".host-copy").textContent(), body);
+    assert.equal((await web(root + "/workspace")).wallet.held, 0);
+    await click(buyer, "Approve & reserve 1 credit");
+    await buyer.getByRole("heading", { name: "Message sent" }).waitFor();
+    const result = await tool("hosted_request_status", { request_id: draft.request_id });
+    assert.equal(result.status, "approved");
+    await buyer.getByRole("link", { name: "Open task" }).click();
+    await buyer.waitForURL(baseURL + "/app#jobs/" + result.task_id);
+    return result.task_id;
+  }
+
+  const task_id = await approve(first, brief.body);
+  const task = () => tool("hosted_task", { task_id });
+  assert.equal((await web(root + "/workspace")).wallet.held, 1);
+  await owner.goto(buyer.url());
+  await click(owner, "Approve job");
+  await buyer.getByRole("button", { name: "Accept delivery" }).waitFor();
+  const work = await task();
+  assert.deepEqual(work, await web(root + "/tasks/" + task_id));
+  const changes = { task_id, action: "revise", version: work.version, body: "Include retries.", client_key: "second" };
+  const revision = await tool("prepare_hosted_message", changes);
+  assert.equal(await approve(revision, changes.body), task_id);
+  await buyer.getByRole("button", { name: "Accept delivery" }).waitFor();
+  const delivery = await task();
+  assert.equal(delivery.billing.turns, 2);
+  await tool("hosted_task_action", { task_id, action: "accept", version: delivery.version, client_key: "finish" });
+  await buyer.getByRole("button", { name: "Write a review" }).waitFor();
+  const review = await tool("review_hosted_task", { task_id, stars: 5, comment: "Useful checkout advice.", client_key: "review" });
+  assert.deepEqual(review, await web(root + "/skills/" + skill.id + "/reviews"));
+  const { wallet, tasks } = await web(root + "/workspace");
+  assert.deepEqual([tasks.length, tasks[0].status, wallet.held, wallet.spent], [1, "completed", 0, 2]);
 });
