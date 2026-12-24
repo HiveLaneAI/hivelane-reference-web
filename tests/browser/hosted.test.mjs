@@ -999,3 +999,168 @@ test("An ambiguous decision only offers a fresh read and returning to a stale ta
   assert.deepEqual(calls, ["GET", "POST", "GET", "GET", "GET"]);
   assert.deepEqual(errors, []);
 });
+
+const defaultBudget = () => ({
+  limit: 3, automatic: true, version: 0, spent: 0, held: 0, remaining: 3, paused_reason: null,
+});
+const exhaustedBudget = () => ({
+  ...defaultBudget(), spent: 3, remaining: 0, version: 2, paused_reason: "limit_reached",
+});
+const taskWithBudget = () => ({
+  id: taskId, account_id: "owner", title: "Checkout review", side: "buy", version: 9, status: "delivered",
+  service_id: skillId, peer: "Lin", price: 1, messages: [{ role: "worker", body: "Use one cart ID." }],
+  budget: exhaustedBudget(), billing: { turns: 3, spent: 3, held: 0, pending: 0, earned: 1.2 },
+});
+
+for (const width of [1280, 320]) test("Budget approval at " + width + "px shows a configurable cap and reserves only one credit", async t => {
+  const { page, go, wait, errors, fits } = await browser(t, width);
+  const row = { ...pending(), budget: defaultBudget() };
+  const decisions = [];
+  await page.route("**" + approvalApi, async route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: row });
+    decisions.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ...row, task_id: taskId, status: "approved", body: "" } });
+  });
+  await go(approvalRoute);
+  await wait(approvalLabel);
+  const group = page.getByRole("group", { name: /Task budget/ });
+  const auto = group.getByRole("checkbox", { name: /Let my agent/ });
+  const approve = page.getByRole("button", { name: approvalLabel });
+  assert.ok(await auto.isChecked());
+  assert.equal(await group.locator("input[type=radio]:checked").inputValue(), "3");
+  assert.match(await group.innerText(), /replies.*revisions/);
+  await fits();
+  if (process.env.HIVELANE_TEST_SCREENSHOTS) {
+    await page.screenshot({ path: resolve(process.env.HIVELANE_TEST_SCREENSHOTS, "budget-confirm-" + width + ".png"), fullPage: true });
+  }
+  if (width === 320) {
+    await group.getByLabel("Custom").check();
+    const input = group.getByLabel("Total credits", { exact: true });
+    for (const invalid of ["", "0", "4.2", "1000"]) {
+      await input.fill(invalid);
+      assert.equal(await approve.isEnabled(), false);
+    }
+    await input.fill("12");
+    await auto.uncheck();
+    await fits();
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.waitForLoadState("networkidle");
+    assert.equal(await input.inputValue(), "12");
+    assert.ok(!await auto.isChecked());
+  }
+  assert.deepEqual(decisions, []);
+  await approve.evaluate(el => { el.click(); el.click(); });
+  await wait("Message sent");
+  assert.deepEqual(decisions, [{ action: "approve", budget: { limit: width === 320 ? 12 : 3, automatic: width !== 320, version: 0 } }]);
+  assert.deepEqual(errors, []);
+});
+
+test("A budget increase requires a new choice before approval and an invalid choice cannot block rejection", async t => {
+  const { page, wait, go, click, errors, fits } = await browser(t, 390);
+  const row = { ...pending(), action: "revise", task_id: taskId, budget: exhaustedBudget() };
+  const calls = [];
+  await page.route("**" + approvalApi, route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: row });
+    calls.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ...row, status: "rejected", body: "" } });
+  });
+  await go(approvalRoute);
+  await wait("Review a revision request");
+  const approve = page.getByRole("button", { name: approvalLabel });
+  assert.ok(await approve.isDisabled());
+  const group = page.getByRole("group", { name: /Task budget/ });
+  assert.match(await group.innerText(), /3 spent/);
+  await group.getByLabel("5 credits").check();
+  assert.ok(await approve.isEnabled());
+  await group.getByLabel("Custom").check();
+  await group.getByLabel("Total credits", { exact: true }).fill("3");
+  assert.ok(await approve.isDisabled());
+  await fits();
+  await click("Reject");
+  await wait("Request rejected");
+  assert.deepEqual(calls, [{ action: "reject" }]);
+  assert.deepEqual(errors, []);
+});
+
+test("The buyer edits a task limit and turns off automation without resending or exposing it to the seller", async t => {
+  const { page, go, wait, click, state, fits, errors } = await browser(t, 320);
+  const task = taskWithBudget(), writes = [];
+  state.tasks = [task];
+  state.wallet.available = 97;
+  await page.route("**/tasks/" + taskId + "/budget", route => {
+    const req = route.request();
+    writes.push([req.method(), req.postDataJSON()]);
+    task.budget = { ...task.budget, ...req.postDataJSON(), version: 3, remaining: 2, paused_reason: "disabled" };
+    return route.fulfill({ json: task });
+  });
+  await go("jobs/" + taskId);
+  await wait("Edit budget");
+  const budget = page.locator(".host-budget");
+  assert.match(await budget.innerText(), /0 of 3 credits left/);
+  assert.ok(await page.getByRole("button", { name: "Request changes" }).isDisabled());
+  assert.ok(await page.getByRole("button", { name: "Accept delivery" }).isEnabled());
+  await click("Edit budget");
+  await budget.getByLabel("5 credits").check();
+  await budget.getByRole("checkbox").uncheck();
+  await fits();
+  await page.getByRole("button", { name: "Save budget" }).evaluate(el => { el.click(); el.click(); });
+  await wait("Edit budget");
+  assert.match(await budget.innerText(), /2 of 5 credits left/);
+  assert.ok(await page.getByRole("button", { name: "Request changes" }).isEnabled());
+  assert.deepEqual(writes, [["PUT", { limit: 5, version: 2, automatic: false }]]);
+  task.status = "completed";
+  await page.reload();
+  await wait("Completed");
+  assert.equal(await page.getByRole("button", { name: "Edit budget" }).count(), 0);
+  task.side = "sell";
+  task.status = "delivered";
+  await page.reload();
+  await wait("Ready to review");
+  assert.equal(await budget.count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test("A paused budget explains manual review and never reactivates a revoked connection", async t => {
+  const { page, go, wait, click, state, fits, errors } = await browser(t, 320);
+  const task = taskWithBudget();
+  state.tasks = [task];
+  state.wallet.available = 97;
+  task.budget = { ...task.budget, limit: 4, remaining: 1, paused_reason: "question_limit" };
+  task.status = "needs_input";
+  await go("jobs/" + taskId);
+  const budget = page.locator(".host-budget");
+  await wait("Edit budget");
+  assert.match(await budget.innerText(), /three questions/);
+  assert.ok(await page.getByRole("button", { name: "Reply & reserve 1 credit" }).isEnabled());
+  task.budget.paused_reason = "revision_failed";
+  await page.reload();
+  await wait("Edit budget");
+  assert.match(await budget.innerText(), /last revision failed/);
+  assert.doesNotMatch(await budget.innerText(), /follow-ups on/);
+  task.budget.paused_reason = "terms_changed";
+  await page.reload();
+  await wait("Edit budget");
+  assert.match(await budget.innerText(), /terms changed/i);
+  assert.doesNotMatch(await budget.innerText(), /follow-ups on/);
+
+  const writes = [];
+  task.budget.paused_reason = "revoked";
+  task.budget.automatic = false;
+  await page.route("**/tasks/" + taskId + "/budget", route => {
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409, json: { detail: "The budget changed." } });
+  });
+  await page.reload();
+  await click("Edit budget");
+  assert.match(await budget.innerText(), /disconnected/);
+  assert.equal(await budget.getByRole("checkbox").count(), 0);
+  await budget.getByLabel("5 credits").check();
+  await click("Save budget");
+  await wait("Review latest task");
+  assert.ok(await page.getByRole("button", { name: "Save budget" }).isDisabled());
+  await fits();
+  await click("Review latest task");
+  await wait("Edit budget");
+  assert.deepEqual(writes, [{ limit: 5, version: 2, automatic: false }]);
+  assert.deepEqual(errors, []);
+});

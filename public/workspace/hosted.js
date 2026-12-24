@@ -1,4 +1,5 @@
 import { el, icon, link, path, stamp, button, field, status, title, listingView, requestForm, takeDraft } from "./directory.js";
+import { taskBudget } from "./hosted-budget.js";
 import { policies } from "./billing-links.js";
 import { credits, hostedServices } from "./directory-api.js";
 import { audiences, acceptedLabel, skillRuntime, unavailableService, guardSkill } from "./directory.js";
@@ -487,8 +488,10 @@ export function jobView(id, { api, account, errorText, reload }) {
     const control = (action, label, cls = "primary") => Object.assign(el("button", cls, label), { value: action });
     const controls = actions();
     const edit = field("job-reply", "Your reply");
+    const atLimit = !sell && task.budget?.remaining < task.price;
     function reserve(action, label) {
       const item = control(action, perTurn ? label + " & reserve 1 credit" : action === "reply" ? "Send reply" : label);
+      if (atLimit) item.disabled = true;
       if (perTurn && wallet.available < 1) {
         item.disabled = true;
         form.append(el("p", "hint", "You need 1 available credit to continue. ", more("#credits", "View credits")));
@@ -506,14 +509,14 @@ export function jobView(id, { api, account, errorText, reload }) {
       }
       if (task.status === "delivered") {
         controls.append(control("accept", perTurn ? "Accept delivery" : "Accept & pay " + credits(task.price)));
-        if (enabled) controls.append(button("Request changes", "secondary", () => {
+        if (enabled) controls.append(Object.assign(button("Request changes", "secondary", () => {
             form.prepend(el("label", "", "What should change?", edit));
             controls.replaceChildren(reserve("revise", "Send changes"), button("Cancel", "secondary", () => {
               last = null;
               render(task, { enabled, wallet });
             }));
             edit.focus();
-          }));
+          }), { disabled: atLimit }));
       }
       if (task.can_cancel && ["requested", "accepted", "needs_input"].includes(task.status)) {
         controls.append(Object.assign(control("cancel", "Cancel request", "secondary"), { formNoValidate: true }));
@@ -564,7 +567,9 @@ export function jobView(id, { api, account, errorText, reload }) {
       title(task.title, (sell ? "From " : "To ") + task.peer + " · " +
         (perTurn ? task.billing.turns + (task.billing.turns === 1 ? " delivery" : " deliveries") : credits(task.price) + " per task")),
       card(el("div", "host-header", chip(task.status), more(perTurn ? "#credits" : path("credits", id), payment)),
-        el("p", "", explanation(task))), transcript, form);
+        el("p", "", explanation(task))),
+      ...(!sell && task.budget ? [taskBudget(task, { api, errorText, reload }, active(task))] : []),
+      transcript, form);
   }
   return { area, render };
 }

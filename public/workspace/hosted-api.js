@@ -34,10 +34,16 @@ export function hostedSession(account) {
     workspace: () => request("/workspace").then(checked),
     task: id => request("/tasks/" + encodeURIComponent(id)).then(checked),
     // The immutable draft ID identifies the decision across retries and tabs.
-    async approval(id, action) {
+    async approval(id, action, budget) {
+      const decision = action === "approve" && budget ? { action, budget } : { action };
       const result = checked(await request("/requests/" + encodeURIComponent(id),
-        action ? "POST" : "GET", action && { action }));
+        action ? "POST" : "GET", action && decision));
       if (result.request_id !== id) throw new Error("This request doesn’t match the link. Reopen the link from your agent.");
+      return result;
+    },
+    async budget(id, data) {
+      const result = checked(await request("/tasks/" + encodeURIComponent(id) + "/budget", "PUT", data));
+      if (result.id !== id) throw new Error("Review this task again before changing its budget.");
       return result;
     },
     submit,

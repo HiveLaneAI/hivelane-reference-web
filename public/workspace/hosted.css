@@ -205,3 +205,42 @@
   .host-approval .host-header .text-link { min-height:34px }
   .host-approval .actions button { flex:auto;min-height:44px }
 }
+
+/* Shared controls on the first approval and subsequent buyer task pages. */
+.host-budget {
+  min-width:0;margin:18px 0 0;padding:14px 18px;border:1px solid var(--rule);
+  border-radius:14px;background:#fff;font-size:13px;font-variant-numeric:tabular-nums
+}
+.host-budget legend,.host-budget h2 { font-size:15px;font-weight:550 }
+.host-budget legend { padding:0 6px;margin-left:-6px }
+.host-budget .text-link { font-size:13px }
+.budget-counts,.budget-custom,.budget-auto { display:flex;align-items:center;gap:6px 10px }
+.budget-counts { flex-wrap:wrap;justify-content:space-between;color:var(--muted);margin:3px 0 }
+.budget-counts strong { color:var(--deep) }
+.budget-options { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:6px 0 8px }
+.budget-options label {
+  display:flex;align-items:center;justify-content:center;min-height:40px;
+  border:1px solid var(--rule);border-radius:10px;cursor:pointer
+}
+.budget-options label span { margin-left:3px }
+.budget-options label:has(:checked) {
+  background:var(--sage);border-color:#517663;box-shadow:0 0 0 1px #517663;font-weight:550
+}
+.budget-options label:has(:disabled:not(:checked)) { opacity:.5;cursor:default }
+.host-budget :is(input[type=checkbox],input[type=radio]) {
+  flex:none;accent-color:var(--deep);height:16px;width:16px;padding:0;margin:0
+}
+.budget-options input[type=radio] { margin-right:7px }
+.budget-custom { margin:8px 0 }
+.budget-custom input { width:6em;font-size:16px;padding:6px 8px;border:1px solid #aebbb3;border-radius:9px }
+.budget-auto { align-items:flex-start;cursor:pointer;font-weight:500;padding-top:11px }
+.budget-auto input[type=checkbox] { margin-top:2px }
+.budget-auto+.budget-terms { margin-left:26px }
+.host-budget .budget-alert { color:#86520f }
+@media(max-width:540px) {
+  .host-budget { padding:10px 12px }
+  .budget-options { gap:5px;grid-template-columns:repeat(3,minmax(0,1fr)) 1.7fr }
+  .budget-options label { min-height:44px }
+  .budget-options label span { display:none }
+  .budget-options input[type=radio] { margin-right:4px }
+}

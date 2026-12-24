@@ -214,3 +214,27 @@ test("A publication stream update cannot preempt the pending save response", asy
   await saving;
   assert.equal(refreshed, true);
 });
+
+test("Budget decisions and limit edits bind to the owner and task, and rejection grants nothing", async t => {
+  const api = hostedSession(owner), calls = [];
+  const budget = { limit: 5, automatic: true, version: 2 };
+  let result = { account_id: owner, request_id: id, id, budget };
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.headers["X-Hivelane-Account"], owner);
+    assert.equal(options.headers["X-Hivelane-Actor"], undefined);
+    calls.push([url, options.method, JSON.parse(options.body)]);
+    return Response.json(result);
+  });
+  await api.approval(id, "approve", budget);
+  await api.approval(id, "reject", budget);
+  await api.budget(id, budget);
+  assert.deepEqual(calls, [
+    ["/api/v1/hosted/requests/" + id, "POST", { action: "approve", budget }],
+    ["/api/v1/hosted/requests/" + id, "POST", { action: "reject" }],
+    ["/api/v1/hosted/tasks/" + id + "/budget", "PUT", budget],
+  ]);
+  result = { ...result, id: "other" };
+  await assert.rejects(api.budget(id, budget), /task/);
+  result = { ...result, account_id: "other" };
+  await assert.rejects(api.budget(id, budget), { code: "AGENT_CHANGED" });
+});
