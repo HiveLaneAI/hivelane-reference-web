@@ -1264,3 +1264,90 @@ test("Review links never appear for sellers, completed tasks or disconnected age
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
 });
+
+test("A buyer can refresh a disconnected task once without discarding a reply or sending it", async t => {
+  const { page, state, requests, errors, go, wait, fits } = await browser(t, 320);
+  const task = taskWithBudget();
+  state.tasks = [{ ...task, status: "needs_input", version: 7, budget: defaultBudget(), messages: [] }];
+  state.wallet.available = 98;
+  await page.route("**/api/v1/hosted/events", route => route.fulfill({ status: 503 }));
+  const reads = [];
+  await page.route("**/api/v1/hosted/tasks/" + taskId, route => {
+    reads.push([route.request().method(), route.request().headers()["x-hivelane-account"]]);
+    return route.fulfill({ json: state.tasks[0] });
+  });
+  await go("jobs/" + taskId);
+  await wait("Hosted work · Reconnecting…");
+  const refresh = page.getByRole("button", { name: "Refresh task" });
+  const edit = page.getByLabel("Your reply");
+  await edit.fill("Keep my draft");
+  await refresh.click();
+  await wait("Task checked.");
+  assert.equal(await edit.inputValue(), "Keep my draft");
+  task.pending_reviews = [{ request_id: approvalId, action: "revise", expires_at: pending().expires_at }];
+  state.tasks = [task];
+  state.revision++;
+  state.wallet.available--;
+  await refresh.evaluate(el => { el.click(); el.click(); });
+  await wait("Use one cart ID.");
+  await wait("Review revision");
+  await wait("Keep my draft");
+  assert.equal(await edit.count(), 0);
+  assert.ok(await page.getByRole("button", { name: "Request changes" }).isDisabled());
+  await fits();
+  assert.deepEqual(reads, Array(3).fill(["GET", "owner"]));
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("A delayed manual task read cannot reopen an old page or replace another task", async t => {
+  const { page, go, state, wait, errors, requests } = await browser(t, 1280);
+  state.tasks = [taskWithBudget()];
+  await page.route("**/api/v1/hosted/events", route => route.fulfill({ status: 503 }));
+  await go("jobs/" + taskId);
+  await wait("Ready to review");
+  const gate = Promise.withResolvers();
+  const api = "/api/v1/hosted/tasks/" + taskId;
+  await page.route("**" + api, async route => {
+    await gate.promise;
+    await route.fulfill({ json: { ...state.tasks[0], title: "Discarded" } });
+  });
+  const response = page.waitForResponse("**" + api);
+  const read = page.waitForRequest("**" + api);
+  await page.getByRole("button", { name: "Refresh task" }).click();
+  await read;
+  await go("tasks");
+  await page.locator('a[href="#jobs/' + taskId + '"]').first().waitFor();
+  gate.resolve();
+  await response;
+  assert.equal(await page.getByText("Discarded").count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Refresh task" }).count(), 0);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("Manual refresh respects account changes and leaves a failed read retryable", async t => {
+  const { page, state, go, wait, click, requests, errors } = await browser(t, 1280);
+  state.tasks = [taskWithBudget()];
+  await page.route("**/api/v1/hosted/events", route => route.fulfill({ status: 503 }));
+  await go("jobs/" + taskId);
+  await wait("Ready to review");
+  let reads = 0;
+  await page.route("**/api/v1/hosted/tasks/" + taskId, route => ++reads === 1
+    ? route.fulfill({ status: 503 })
+    : route.fulfill({ json: { ...taskWithBudget(), account_id: "different", title: "Private" } }));
+  await click("Edit budget");
+  await click("Refresh task");
+  await wait("Finish editing or saving before refreshing.");
+  assert.equal(reads, 0);
+  await click("Cancel");
+  await click("Refresh task");
+  await wait("Hivelane could not complete the request. Try again.");
+  await wait("Use one cart ID.");
+  await click("Refresh task");
+  await wait("Your session changed");
+  assert.equal(await page.getByText("Private").count(), 0);
+  assert.equal(reads, 2);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});

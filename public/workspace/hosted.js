@@ -509,14 +509,35 @@ function pendingReviews(signal) {
   return { area, update };
 }
 
-export function jobView(id, { api, account, errorText, reload }, signal) {
+export function jobView(id, { api, account, errorText, reload, refresh }, signal) {
   const area = el("section", "page detail hosted");
   const reviews = pendingReviews(signal);
+  const feedback = status();
+  const saved = el("div");
+  const check = button("Refresh task", "text-link", async () => {
+    if (signal.aborted || check.disabled || document.hidden) return;
+    if (area.querySelector(".budget-edit, .host-form[aria-busy=true], dialog[open]")) {
+      feedback.textContent = "Finish editing or saving before refreshing.";
+      return;
+    }
+    check.disabled = true;
+    feedback.textContent = "Checking…";
+    try {
+      await refresh();
+      feedback.textContent = "Task checked.";
+    } catch (error) {
+      if (!signal.aborted) feedback.textContent = errorText(error);
+    } finally {
+      check.disabled = false;
+    }
+  });
   let last;
   function render(task, { enabled, wallet }) {
     const content = JSON.stringify([task, enabled, wallet.available < 1]);
     if (task.id !== id) throw new Error("This is not the requested task. Reopen it from My tasks.");
     if (content === last) return;
+    // Explicit cancellation clears last and discards the editor.
+    const draft = last && area.querySelector("#job-reply")?.value;
     last = content;
     const sell = task.side === "sell";
     const perTurn = !!task.billing;
@@ -601,13 +622,20 @@ export function jobView(id, { api, account, errorText, reload }, signal) {
       return el("article", "", el("div", "host-header", el("strong", "", author), el("small", "", stamp(row.created_at * 1000))),
         el("p", "host-copy", row.body));
     }));
-    area.replaceChildren(back("#tasks", "My tasks"),
-      title(task.title, (sell ? "From " : "To ") + task.peer + " · " +
+    // Never send a reply composed against an earlier question or delivery.
+    if (draft && !area.querySelector(".host-form[aria-busy=true]")) {
+      const copy = card(el("strong", "", "Unsent draft from before the update"),
+        el("p", "host-copy", draft), button("Discard draft", "text-link", () => copy.remove()));
+      saved.prepend(copy);
+    }
+    const tasksLink = back("#tasks", "My tasks");
+    area.replaceChildren(sell ? tasksLink : el("div", "host-header", tasksLink, check),
+      feedback, title(task.title, (sell ? "From " : "To ") + task.peer + " · " +
         (perTurn ? task.billing.turns + (task.billing.turns === 1 ? " delivery" : " deliveries") : credits(task.price) + " per task")),
       card(el("div", "host-header", chip(task.status), more(perTurn ? "#credits" : path("credits", id), payment)),
         el("p", "", explanation(task))),
       ...(!sell && task.budget ? [taskBudget(task, { api, errorText, reload }, active(task))] : []),
-      reviews.area, transcript, form);
+      reviews.area, transcript, saved, form);
   }
   function update({ pending_reviews, ...task }, snapshot) {
     render(task, snapshot);
