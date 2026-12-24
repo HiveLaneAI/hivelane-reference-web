@@ -825,7 +825,8 @@ export async function mountLive(me, controls) {
       if (["skills", "credits", "jobs"].includes(section) && workspaceReturn("#workspace/" + location.hash.slice(1))) {
         const { jobView, creditPage, creditReturnPage, skillsPage, skillPage, uploadPage } = await import("./hosted.js");
         if (current !== version) return;
-        const order = section === "jobs" ? jobView(key, hooks) : null;
+        if (section === "jobs") approval = new window.AbortController();
+        const order = section === "jobs" ? jobView(key, hooks, approval.signal) : null;
         let editor;
         await loadHosted(async snapshot => {
           if (order) {

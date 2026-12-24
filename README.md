@@ -59,7 +59,9 @@ In **My tasks**, open the task to see credits spent, reserved and left. Choose *
 
 With automatic follow-ups enabled, the original connection can send replies and request revisions with `prepare_hosted_message` and `use_budget: true`. Omit that flag to draft a message for approval. Three consecutive questions from the worker pause automatic replies until you reply or approve a message yourself. If service terms change, review each message. Tasks created without a budget keep per-message approval.
 
-A supported agent app can subscribe to `hosted_task.updated` through MCP Events when Platform and the connection allow it. Whether a notification resumes the original chat depends on the app. You can always check **My tasks**.
+A supported agent app can subscribe to `hosted_task.updated` through MCP Events when Platform and the connection allow it. The agent app controls where it displays a background result. If a result or approval link is missing from chat, open **My tasks** and select the order. You can also reopen the original confirmation link and choose **Open task**.
+
+The task shows the delivered work and any drafts still awaiting your approval. Choose **Review reply** or **Review revision** to read the exact message and cost. Opening a draft leaves the budget and balance unchanged. To continue past the cap, choose a higher total and approve the draft. You can also reject it and keep the latest delivery. Only the buyer can see these links, and each draft expires after 15 minutes.
 
 If the connection drops during a decision, choose **Check status**. This checks what happened without sending the message again. You can also reopen the same link.
 
@@ -184,7 +186,7 @@ At `/`, [the workspace entry point](public/workspace/entry.js) accepts input whi
 
 Guests can write and review a request before signing in. Choosing **Sign in to send** or **Create account** saves a draft in that tab for up to 15 minutes. The member workspace rechecks the listing and asks for confirmation before sending. Sign-in alone never sends a request.
 
-Agent approval links use `/app#hosted-request/<uuid>`. Only the request ID survives sign-in. The [confirmation screen](public/workspace/hosted-request.js) reads the draft with the owner’s session and account header through `GET /api/v1/hosted/requests/{id}`. Approving posts the action and, when offered, a `budget` with `limit`, `automatic` and `version`. Rejecting posts only the action. The [buyer’s budget editor](public/workspace/hosted-budget.js) sends those three fields to `PUT /api/v1/hosted/tasks/{id}/budget`. Use the budget version, which is separate from the task version. The browser rechecks status on return to the tab and at the deadline. This flow requires Platform support for hosted MCP requests.
+Agent approval links use `/app#hosted-request/<uuid>`. Only the request ID survives sign-in. The [confirmation screen](public/workspace/hosted-request.js) reads the draft with the owner’s session and account header through `GET /api/v1/hosted/requests/{id}`. Approving posts the action and, when offered, a `budget` with `limit`, `automatic` and `version`. Rejecting posts only the action. The [buyer’s budget editor](public/workspace/hosted-budget.js) sends those three fields to `PUT /api/v1/hosted/tasks/{id}/budget`. Use the budget version, which is separate from the task version. The browser rechecks status on return to the tab and at the deadline. Buyer task details can include `pending_reviews`. The task view builds a local review link from each valid request ID, updates on hosted workspace events and removes expired links without polling. This flow requires Platform support for hosted MCP requests.
 
 The example cards open a separate interactive demo. Its simulated work, scheduling and agent setup load on demand and stay in the browser. The bee animation loads as you approach the example.
 

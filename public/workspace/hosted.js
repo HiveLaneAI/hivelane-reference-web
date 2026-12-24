@@ -1,4 +1,5 @@
 import { el, icon, link, path, stamp, button, field, status, title, listingView, requestForm, takeDraft } from "./directory.js";
+import { isWorkspaceRoute } from "../workspace-route.js";
 import { taskBudget } from "./hosted-budget.js";
 import { policies } from "./billing-links.js";
 import { credits, hostedServices } from "./directory-api.js";
@@ -472,8 +473,45 @@ function explanation(task) {
   }
 }
 
-export function jobView(id, { api, account, errorText, reload }) {
+// A draft can arrive or expire with no change to the task version.
+// Keep those changes separate from the buyer's reply and budget editors.
+function pendingReviews(signal) {
+  const area = el("div");
+  area.setAttribute("aria-live", "polite");
+  let timer, last;
+  signal.addEventListener("abort", () => window.clearTimeout(timer), { once: true });
+
+  function update(task, reviews, enabled) {
+    const action = task.status === "needs_input" ? "reply" : task.status === "delivered" ? "revise" : null;
+    const now = Date.now();
+    const allowed = enabled && action && task.side === "buy" && !["revoked", "closed"].includes(task.budget?.paused_reason);
+    const live = allowed && Array.isArray(reviews) ? reviews.filter(row =>
+      row?.action === action && Number.isFinite(row.expires_at) && row.expires_at * 1000 > now &&
+      typeof row.request_id === "string" && isWorkspaceRoute(path("hosted-request", row.request_id))) : [];
+    const content = JSON.stringify(live);
+    if (last === content) return;
+    last = content;
+    window.clearTimeout(timer);
+    if (!live.length) return area.replaceChildren();
+    const label = action === "reply" ? "Review reply" : "Review revision";
+    area.replaceChildren(card(
+      el("strong", "", live.length === 1 ? "Your agent has a draft" : "Your agent has " + live.length + " drafts"),
+      el("p", "", "Check the message and cost before sending. Opening a draft won’t reserve credits."),
+      ...live.map((row, index) => el("div", "host-header",
+        more(path("hosted-request", row.request_id), label + (live.length > 1 ? " " + (index + 1) : "")),
+        el("small", "", "Expires " + stamp(row.expires_at * 1000))))));
+    const deadline = Math.min(...live.map(row => row.expires_at * 1000));
+    timer = window.setTimeout(() => {
+      last = null;
+      update(task, live, enabled);
+    }, Math.min(2147483647, Math.ceil(deadline - now)));
+  }
+  return { area, update };
+}
+
+export function jobView(id, { api, account, errorText, reload }, signal) {
   const area = el("section", "page detail hosted");
+  const reviews = pendingReviews(signal);
   let last;
   function render(task, { enabled, wallet }) {
     const content = JSON.stringify([task, enabled, wallet.available < 1]);
@@ -569,7 +607,11 @@ export function jobView(id, { api, account, errorText, reload }) {
       card(el("div", "host-header", chip(task.status), more(perTurn ? "#credits" : path("credits", id), payment)),
         el("p", "", explanation(task))),
       ...(!sell && task.budget ? [taskBudget(task, { api, errorText, reload }, active(task))] : []),
-      transcript, form);
+      reviews.area, transcript, form);
   }
-  return { area, render };
+  function update({ pending_reviews, ...task }, snapshot) {
+    render(task, snapshot);
+    reviews.update(task, pending_reviews, snapshot.enabled);
+  }
+  return { area, render: update };
 }

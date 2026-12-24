@@ -10,7 +10,7 @@ function outcome(row) {
   const sent = row.status === "approved";
   const expired = row.status === "expired";
   const heading = sent ? "Message sent" : expired ? "Request expired" : "Request rejected";
-  const detail = sent ? "Follow this task in Hivelane or return to your agent."
+  const detail = sent ? "Open the task to see deliveries and drafts awaiting your approval. You can return here using the same link."
     : "This message wasn’t sent. No credits were reserved for it. Ask your agent for a new draft to continue.";
   return el("section", "page detail hosted", title(heading, detail),
     el("div", "actions", row.task_id ? link(path("jobs", row.task_id), "primary", "Open task") : null,

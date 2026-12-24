@@ -925,6 +925,7 @@ for (const width of [1280, 390]) test("Agent request at " + width + "px waits fo
   await wait("Message sent");
   await page.reload();
   await wait("Message sent");
+  await page.getByText(/drafts awaiting your approval/).waitFor();
   assert.equal(await page.locator("#view button").count(), 0);
   await page.getByRole("link", { name: "Open task" }).click();
   await wait("Awaiting approval");
@@ -1162,5 +1163,104 @@ test("A paused budget explains manual review and never reactivates a revoked con
   await click("Review latest task");
   await wait("Edit budget");
   assert.deepEqual(writes, [{ limit: 5, version: 2, automatic: false }]);
+  assert.deepEqual(errors, []);
+});
+
+for (const width of [1280, 320]) test("My tasks recovers the pending revision without sending or raising the budget at " + width + "px", async t => {
+  const { page, state, go, wait, fits, requests, errors } = await browser(t, width);
+  const task = taskWithBudget();
+  state.tasks = [task];
+  state.wallet.available = 97;
+  const row = { ...pending(), task_id: taskId, action: "revise", budget: task.budget };
+  const gate = Promise.withResolvers();
+  await page.route("**/api/v1/hosted/events", async route => {
+    await gate.promise;
+    const data = { account_id: state.account_id, revision: state.revision };
+    await route.fulfill({ contentType: "text/event-stream", body: "data: " + JSON.stringify(data) + "\n\n" });
+  });
+  await page.route("**" + approvalApi, route => {
+    assert.equal(route.request().method(), "GET");
+    return route.fulfill({ json: row });
+  });
+  await go("jobs/" + taskId);
+  await wait("Ready to review");
+  await page.getByRole("button", { name: "Edit budget" }).click();
+  const custom = page.getByRole("group", { name: "Task budget" });
+  await custom.getByLabel("Custom").check();
+  await custom.getByLabel("Total credits").fill("6");
+  const entry = page.getByRole("link", { name: "Review revision" });
+  assert.equal(await entry.count(), 0);
+  task.pending_reviews = [{
+    request_id: approvalId, action: "revise", expires_at: row.expires_at, confirmation_url: "https://not-hivelane.test/",
+  }];
+  state.revision++;
+  gate.resolve();
+  await entry.waitFor();
+  assert.equal(await custom.getByLabel("Total credits").inputValue(), "6");
+  assert.equal(await entry.getAttribute("href"), "#" + approvalRoute);
+  await fits();
+  await entry.click();
+  await wait("Review a revision request");
+  assert.ok(await page.getByRole("button", { name: approvalLabel }).isDisabled());
+  await fits();
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("My tasks lists only live buyer drafts, including manual replies, and retires links at expiry", async t => {
+  const { page, state, go, wait, fits, requests, errors } = await browser(t, 320);
+  const task = taskWithBudget();
+  state.tasks = [task];
+  state.wallet.available = 97;
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  delete task.budget;
+  task.status = "needs_input";
+  const reply = { action: "reply", request_id: approvalId, expires_at: now / 1000 + 30 };
+  task.pending_reviews = [
+    reply, { ...reply, request_id: skillId, expires_at: now / 1000 + 120 },
+    { ...reply, request_id: taskId, expires_at: now / 1000 - 1 },
+    { ...reply, request_id: taskId, action: "revise" },
+    { ...reply, request_id: "../account" },
+  ];
+  await go("jobs/" + taskId);
+  await wait("Needs an answer");
+  const links = page.locator('#view a[href^="#hosted-request/"]');
+  assert.deepEqual(await links.allTextContents(), ["Review reply 1", "Review reply 2"]);
+  await fits();
+  const edit = page.getByLabel("Your reply");
+  await edit.fill("Keep this reply");
+  await page.clock.fastForward(31000);
+  assert.equal(await links.count(), 1);
+  assert.equal(await links.getAttribute("href"), "#hosted-request/" + skillId);
+  await page.clock.fastForward(100000);
+  assert.equal(await links.count(), 0);
+  assert.equal(await edit.inputValue(), "Keep this reply");
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("Review links never appear for sellers, completed tasks or disconnected agents", async t => {
+  const { page, state, go, wait, requests, errors } = await browser(t, 1280);
+  const task = taskWithBudget();
+  task.pending_reviews = [{ action: "revise", request_id: approvalId, expires_at: pending().expires_at }];
+  state.tasks = [task];
+  state.wallet.available = 97;
+  task.side = "sell";
+  await go("jobs/" + taskId);
+  const links = page.locator('#view a[href^="#hosted-request/"]');
+  await wait("Ready to review");
+  assert.equal(await links.count(), 0);
+  task.side = "buy";
+  task.status = "completed";
+  await page.reload();
+  await wait("Completed");
+  assert.equal(await links.count(), 0);
+  task.status = "delivered";
+  task.budget.paused_reason = "revoked";
+  await page.reload();
+  await wait("Ready to review");
+  assert.equal(await links.count(), 0);
+  assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
 });
