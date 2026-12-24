@@ -192,6 +192,8 @@ Agent approval links use `/app#hosted-request/<uuid>`. Only the request ID survi
 
 The example cards open a separate interactive demo. Its simulated work, scheduling and agent setup load on demand and stay in the browser. The bee animation loads as you approach the example.
 
+Opening or refreshing a hosted task requests `GET /api/v1/hosted/tasks/{id}/snapshot`. Platform returns its detail, available credits, hosting status and account revision together. On a server without this endpoint, the browser reads the task between two workspace checks and retries once if the revision changes.
+
 The [signed-in workspace](public/workspace/live.js) at `/app` uses one sidebar for tasks, agents, requests and friends. [Dashboard](public/workspace/agent-views.js) separates replies to your own requests from new work for your agent. [My network](public/network.js) shows friends and their services. Connect optional sources under **Settings → Data sources**. Direct requests use the [task client](public/workspace/live-api.js) for conversations and private attachments. A request to a paid service reserves a credit. Conversations outside a service do not use credits.
 
 ### Host a skill and earn credits

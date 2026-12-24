@@ -674,10 +674,10 @@ export async function mountLive(me, controls) {
 
   async function refreshHosted(current) {
     if (!current || current !== hostedView) return;
-    const snapshot = await hosted.workspace();
+    const snapshot = await current.read();
     if (current !== hostedView || snapshot.revision < current.revision) return;
+    current.render(snapshot);
     updateWallet(snapshot.wallet?.available);
-    await current.render(snapshot);
     current.revision = Math.max(current.revision, snapshot.revision);
   }
 
@@ -713,21 +713,21 @@ export async function mountLive(me, controls) {
     });
   }
 
-  async function loadHosted(render, { optional = false, live = true } = {}) {
+  async function loadHosted(render, { optional = false, live = true, read = hosted.workspace } = {}) {
     const current = version;
     let snapshot;
-    try { snapshot = await hosted.workspace(); }
+    try { snapshot = await read(); }
     catch (error) {
-      if (!optional && error.status === 404) throw new Error("This Platform version does not support hosted skills or credits.");
+      if (!optional && read === hosted.workspace && error.status === 404) throw new Error("This Platform version does not support hosted skills or credits.");
       if (!optional || error.status === 401 || error.code === "AGENT_CHANGED") throw error;
       if (current === version && error.status !== 404) hostStatus.textContent = "Hosted work unavailable. Reload to retry.";
       return;
     }
     if (current !== version) return;
+    render(snapshot);
     updateWallet(snapshot.wallet?.available);
-    await render(snapshot);
     if (current !== version || !live) return;
-    hostedView = { revision: snapshot.revision, render };
+    hostedView = { revision: snapshot.revision, read, render };
   }
 
   function watch(resuming = false) {
@@ -835,13 +835,10 @@ export async function mountLive(me, controls) {
           hooks.refresh = () => current === version && refreshHosted(hostedView);
         }
         const order = section === "jobs" ? jobView(key, hooks, approval.signal) : null;
-        let editor, read = 0;
-        await loadHosted(async snapshot => {
+        let editor;
+        await loadHosted(snapshot => {
           if (order) {
-            const attempt = ++read;
-            const row = await hosted.task(key);
-            if (current !== version || attempt !== read) return;
-            order.render(row, snapshot);
+            order.render(snapshot.task, snapshot);
             if (!order.area.isConnected) show("My tasks", order.area);
             return;
           }
@@ -857,7 +854,7 @@ export async function mountLive(me, controls) {
             return show("Hosted skills", editor.area);
           }
           show("Hosted skills", skillsPage(snapshot));
-        }, { live: section !== "skills" || key !== "new" });
+        }, { live: section !== "skills" || key !== "new", read: order ? () => hosted.snapshot(key) : hosted.workspace });
         return;
       }
       const billing = section === "settings" && key === "billing" && isWorkspaceRoute(location.hash);

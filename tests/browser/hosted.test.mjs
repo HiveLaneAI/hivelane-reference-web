@@ -16,6 +16,10 @@ const hostedScript = readFileSync(resolve(root, entry[1], "workspace/hosted.js")
 console.log("Hosted Web", staged ? "staged" : "reference", "hosted.js SHA-256", createHash("sha256").update(hostedScript).digest("hex"));
 const skillId = "dc18d23a-ce3b-4e4e-ae38-2c3b60435a90", taskId = "7518b053-8af2-4ea4-a14a-9655dbdf0ce8";
 
+const snapshotPath = "/api/v1/hosted/tasks/" + taskId + "/snapshot";
+const taskSnapshot = ({ account_id, revision, enabled, wallet, tasks }) =>
+  ({ account_id, revision, enabled, wallet: { available: wallet.available }, task: tasks[0] });
+
 const policy = { version: 2, signup_credits: 100, skill_reward: 0.5, agent_reward: 1, turn_price: 1 };
 
 async function browser(t, width) {
@@ -58,6 +62,7 @@ async function browser(t, width) {
     }
     if (path === "/search") return json({ services });
     if (path === "/workspace") return json(state);
+    if (pathname === snapshotPath && req.method() === "GET") return json(taskSnapshot(state));
     if (pathname === "/api/conversations/events") return route.fulfill({ status: 404 });
     if (path === "/events") {
       const data = { account_id: state.account_id, revision: state.revision };
@@ -1283,6 +1288,7 @@ test("A buyer can refresh a disconnected task once without discarding a reply or
   state.wallet.available = 98;
   await page.route("**/api/v1/hosted/events", route => route.fulfill({ status: 503 }));
   const reads = [];
+  await page.route("**" + snapshotPath, route => route.fulfill({ status: 404 }));
   await page.route("**/api/v1/hosted/tasks/" + taskId, route => {
     reads.push([route.request().method(), route.request().headers()["x-hivelane-account"]]);
     return route.fulfill({ json: state.tasks[0] });
@@ -1318,10 +1324,10 @@ test("A delayed manual task read cannot reopen an old page or replace another ta
   await go("jobs/" + taskId);
   await wait("Ready to review");
   const gate = Promise.withResolvers();
-  const api = "/api/v1/hosted/tasks/" + taskId;
+  const api = snapshotPath;
   await page.route("**" + api, async route => {
     await gate.promise;
-    await route.fulfill({ json: { ...state.tasks[0], title: "Discarded" } });
+    await route.fulfill({ json: { ...taskSnapshot(state), task: { ...state.tasks[0], title: "Discarded" } } });
   });
   const response = page.waitForResponse("**" + api);
   const read = page.waitForRequest("**" + api);
@@ -1344,9 +1350,9 @@ test("Manual refresh respects account changes and leaves a failed read retryable
   await go("jobs/" + taskId);
   await wait("Ready to review");
   let reads = 0;
-  await page.route("**/api/v1/hosted/tasks/" + taskId, route => ++reads === 1
+  await page.route("**" + snapshotPath, route => ++reads === 1
     ? route.fulfill({ status: 503 })
-    : route.fulfill({ json: { ...taskWithBudget(), account_id: "different", title: "Private" } }));
+    : route.fulfill({ json: { ...taskSnapshot(state), task: { ...taskWithBudget(), account_id: "different", title: "Private" } } }));
   await click("Edit budget");
   await click("Refresh task");
   await wait("Finish editing or saving before refreshing.");
@@ -1359,6 +1365,30 @@ test("Manual refresh respects account changes and leaves a failed read retryable
   await wait("Your session changed");
   assert.equal(await page.getByText("Private").count(), 0);
   assert.equal(reads, 2);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
+});
+
+test("A job opens and refreshes without downloading workspace history", async t => {
+  const { page, go, state, wait, click, errors, requests } = await browser(t, 1280);
+  state.tasks = [taskWithBudget()];
+  state.wallet.available = 99;
+  await page.route("**/api/v1/hosted/events", route => route.fulfill({ status: 503 }));
+  const reads = [];
+  page.on("request", req => {
+    const { pathname } = new URL(req.url());
+    if (pathname.startsWith("/api/v1/hosted/") && !pathname.endsWith("/events")) reads.push(pathname);
+  });
+  await go("jobs/" + taskId);
+  await wait("Ready to review");
+  state.wallet.available = 98;
+  state.revision++;
+  state.tasks[0].title = "Updated task";
+  await click("Refresh task");
+  await wait("Task checked.");
+  await wait("Updated task");
+  assert.equal(await page.locator(".credit-amount").textContent(), "98");
+  assert.deepEqual(reads, [snapshotPath, snapshotPath]);
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
 });

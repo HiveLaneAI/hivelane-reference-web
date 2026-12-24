@@ -238,3 +238,62 @@ test("Budget decisions and limit edits bind to the owner and task, and rejection
   result = { ...result, account_id: "other" };
   await assert.rejects(api.budget(id, budget), { code: "AGENT_CHANGED" });
 });
+
+test("Task snapshots bind both account IDs, the task and the balance to one GET", async t => {
+  const api = hostedSession(owner);
+  const initial = { account_id: owner, revision: 4, enabled: true, wallet: { available: 7 },
+    task: { id, account_id: owner, title: "Buyer task" } };
+  let response = initial;
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls++;
+    assert.equal(options.method, "GET");
+    assert.equal(url, "/api/v1/hosted/tasks/" + id + "/snapshot");
+    assert.equal(options.headers["X-Hivelane-Account"], owner);
+    assert.equal(options.cache, "no-store");
+    return response instanceof Response ? response : Response.json(response);
+  });
+  assert.deepEqual(await api.snapshot(id), initial);
+  assert.equal(calls, 1);
+  response = { ...initial, account_id: "other" };
+  await assert.rejects(api.snapshot(id), { code: "AGENT_CHANGED" });
+  response = { ...initial, task: { ...initial.task, account_id: "other" } };
+  await assert.rejects(api.snapshot(id), { code: "AGENT_CHANGED" });
+  response = { ...initial, task: { ...initial.task, id: "other" } };
+  await assert.rejects(api.snapshot(id), /task/);
+  for (const invalid of [{ revision: -1 }, { wallet: {} }, { enabled: null }]) {
+    response = { ...initial, ...invalid };
+    await assert.rejects(api.snapshot(id), /task/);
+  }
+  for (const status of [401, 403, 409, 503]) {
+    response = new Response("", { status });
+    await assert.rejects(api.snapshot(id), { status });
+  }
+});
+
+test("The 404 fallback checks the legacy workspace revision around the task read", async t => {
+  const api = hostedSession(owner);
+  const calls = [];
+  let revision = 1;
+  let writes = 1;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push(url.split("/").at(-1));
+    assert.equal(options.method, "GET");
+    assert.equal(options.headers["X-Hivelane-Account"], owner);
+    if (url.endsWith("/snapshot")) return new Response("", { status: 404 });
+    if (url.endsWith("/workspace")) {
+      return Response.json({ account_id: owner, revision, enabled: true, wallet: { available: 100 - revision } });
+    }
+    assert.equal(url, "/api/v1/hosted/tasks/" + id);
+    const task = { id, account_id: owner, version: revision };
+    if (writes-- > 0) revision++;
+    return Response.json(task);
+  });
+  const result = await api.snapshot(id);
+  assert.deepEqual(calls, ["snapshot", "workspace", id, "workspace", id, "workspace"]);
+  assert.equal(result.revision, 2);
+  assert.equal(result.task.version, 2);
+  assert.equal(result.wallet.available, 98);
+  writes = 3;
+  await assert.rejects(api.snapshot(id), /changed/);
+});

@@ -16,6 +16,40 @@ export function hostedSession(account) {
     return data;
   }
 
+  const workspace = () => request("/workspace").then(checked);
+  const task = id => request("/tasks/" + encodeURIComponent(id)).then(checked);
+  let legacy = false;
+
+  async function legacySnapshot(id) {
+    // Older versions lack an atomic task read. Only use a detail bracketed by
+    // the same account revision. Bound the retry if another tab keeps writing.
+    let before = await workspace();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const row = await task(id);
+      const after = await workspace();
+      if (before.revision === after.revision) {
+        legacy = true;
+        return { ...after, task: row };
+      }
+      before = after;
+    }
+    throw new Error("This task changed while loading. Refresh to see the latest details.");
+  }
+
+  async function snapshot(id) {
+    let data;
+    if (!legacy) {
+      try { data = checked(await request("/tasks/" + encodeURIComponent(id) + "/snapshot")); }
+      catch (error) { if (error.status !== 404) throw error; }
+    }
+    if (!data) data = await legacySnapshot(id);
+    if (checked(data.task).id !== id || !Number.isSafeInteger(data.revision) || data.revision < 0 ||
+        typeof data.enabled !== "boolean" || !Number.isFinite(data.wallet?.available)) {
+      throw new Error("Could not verify this task. Reopen it from My tasks.");
+    }
+    return data;
+  }
+
   // Keep a key across an ambiguous network failure. Nothing is re-sent without
   // a click, even if an update arrives or the browser reconnects.
   function submit(id, data) {
@@ -31,8 +65,7 @@ export function hostedSession(account) {
   }
 
   return {
-    workspace: () => request("/workspace").then(checked),
-    task: id => request("/tasks/" + encodeURIComponent(id)).then(checked),
+    workspace, task, snapshot,
     // The immutable draft ID identifies the decision across retries and tabs.
     async approval(id, action, budget) {
       const decision = action === "approve" && budget ? { action, budget } : { action };
